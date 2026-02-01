@@ -1,0 +1,205 @@
+========================================
+COMPLETE ADMIN WORKFLOW - FROM SIGNUP TO CONTENT
+========================================
+
+┌─────────────────────────────────────────────────────────────────────┐
+│                     1. USER SIGNS UP                                │
+│  User fills: Name, Email, Password, Form, Contact, School, Course  │
+│  → Data goes to: auth.users, public.users, public.profiles         │
+│  → class_id is NULL (not assigned yet)                             │
+└─────────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────────┐
+│                2. ADMIN CHECKS NEW SIGNUPS                          │
+│  Query:                                                             │
+│  SELECT * FROM profiles WHERE class_id IS NULL;                     │
+│                                                                     │
+│  Shows: Name, Email, Form, Contact, School, Course                 │
+└─────────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────────┐
+│                 3. ADMIN VERIFIES PAYMENT                           │
+│  Check: User paid via MoMo/Bank/Cash?                              │
+│  If YES → Continue to Step 4                                       │
+│  If NO  → Wait until payment received                              │
+└─────────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────────┐
+│              4. ADMIN CREATES CLASS (if needed)                     │
+│  Query:                                                             │
+│  INSERT INTO classes (name, description, capacity, is_active)       │
+│  VALUES ('Form 1', 'Form 1 students', 50, true);                   │
+│                                                                     │
+│  Repeat for: Form 2, Form 3                                        │
+└─────────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────────┐
+│             5. ADMIN ASSIGNS USER TO CLASS                          │
+│  Query:                                                             │
+│  UPDATE profiles                                                    │
+│  SET has_paid = true,                                               │
+│      class_id = (SELECT id FROM classes WHERE name = 'Form 1')     │
+│  WHERE user_id = 'user-id-here';                                   │
+│                                                                     │
+│  → User can now login and access app!                              │
+└─────────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────────┐
+│         6. ADMIN ADDS CONTENT FOR THE CLASS                         │
+│  (Do this once per class, not per student!)                        │
+│                                                                     │
+│  A. ADD TEACHERS:                                                   │
+│     INSERT INTO class_teachers (class_id, teacher_id, subject)      │
+│     → Teachers appear in Reachout tab for this class               │
+│                                                                     │
+│  B. ADD SCHEDULES:                                                  │
+│     INSERT INTO class_schedules (class_id, subject, day, time)      │
+│     → Timetable appears in Schedules tab for this class            │
+│                                                                     │
+│  C. ADD WHATSAPP GROUPS:                                            │
+│     INSERT INTO class_whatsapp_groups (class_id, name, link)        │
+│     → Groups appear in Reachout tab for this class                 │
+└─────────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────────┐
+│                  7. STUDENT SEES THEIR CONTENT                      │
+│  Student logs in → Sees ONLY their class content:                  │
+│  • Schedules tab: Only Form 1 schedules                            │
+│  • Reachout tab: Only Form 1 teachers & groups                     │
+│  • Subjects tab: General subjects (not class-specific)             │
+│                                                                     │
+│  Different class = Different content! ✅                            │
+└─────────────────────────────────────────────────────────────────────┘
+
+========================================
+DATABASE TABLES RELATIONSHIP
+========================================
+
+auth.users (Supabase Authentication)
+    ↓
+public.users (Your app data)
+    ↓
+public.profiles (Extended profile with class_id)
+    ↓
+public.classes (Form 1, Form 2, Form 3)
+    ↓
+    ├─→ class_teachers (Which teachers teach this class?)
+    ├─→ class_schedules (When does this class meet?)
+    └─→ class_whatsapp_groups (What groups for this class?)
+
+========================================
+WHAT EACH TABLE DOES
+========================================
+
+✅ profiles
+   → Stores: user info + class_id
+   → Purpose: Links users to their class
+   → When: Created on signup
+   → Admin edits: class_id, has_paid
+
+✅ classes
+   → Stores: class name, capacity
+   → Purpose: Represents Form 1, Form 2, Form 3
+   → When: Created once by admin
+   → Admin edits: Rarely
+
+✅ teachers
+   → Stores: teacher name, subject, WhatsApp
+   → Purpose: Teacher contact info
+   → When: Created once by admin
+   → Admin edits: Update contact info
+
+✅ class_teachers
+   → Stores: which teachers → which classes
+   → Purpose: Links teachers to classes
+   → When: After creating classes
+   → Admin edits: Add/remove teachers from classes
+
+✅ class_schedules
+   → Stores: day, time, subject, teacher for each class
+   → Purpose: Timetable for students
+   → When: After assigning teachers
+   → Admin edits: Change schedule times
+
+✅ class_whatsapp_groups
+   → Stores: group name, invite link, type
+   → Purpose: WhatsApp groups per class
+   → When: After creating classes
+   → Admin edits: Update invite links
+
+========================================
+ADMIN DAILY TASKS
+========================================
+
+📋 MORNING ROUTINE:
+1. Check new signups:
+   SELECT * FROM profiles WHERE class_id IS NULL;
+
+2. Verify payments (via phone/bank)
+
+3. Assign paid users to classes:
+   UPDATE profiles SET has_paid=true, class_id=X WHERE user_id=Y;
+
+📋 WEEKLY TASKS:
+1. Update class schedules if needed
+2. Add new teachers if hired
+3. Update WhatsApp group links if changed
+
+📋 ONE-TIME SETUP (per class):
+1. Create class in classes table
+2. Assign teachers to class
+3. Create weekly schedule
+4. Add WhatsApp groups
+
+========================================
+TROUBLESHOOTING
+========================================
+
+❌ "Student can't see schedules"
+   → Check: Does student have class_id set?
+   → Check: Does that class have schedules?
+   → Query: SELECT class_id FROM profiles WHERE user_id='X';
+
+❌ "Student sees wrong content"
+   → Check: Is class_id correct?
+   → Query: SELECT class_id, full_name FROM profiles WHERE user_id='X';
+
+❌ "No teachers showing for class"
+   → Check: Are teachers assigned to that class?
+   → Query: SELECT * FROM class_teachers WHERE class_id='X';
+
+❌ "User still sees 'Class Assignment Pending'"
+   → Check: Is class_id NULL?
+   → Fix: Run the UPDATE query to assign class_id
+
+========================================
+FILES TO USE
+========================================
+
+📄 CREATE_CLASSES_AND_ASSIGN.sql
+   → How to create classes
+   → How to assign users to classes
+   → Single and bulk assignment
+
+📄 POST_CLASS_CONTENT_GUIDE.sql
+   → Add teachers to classes
+   → Create timetables/schedules
+   → Add WhatsApp groups
+   → Complete examples
+
+📄 QUICK_ADD_CLASS_CONTENT.sql
+   → Fastest way to set up a class
+   → Copy-paste ready queries
+   → Minimal steps
+
+📄 ADMIN_WORKFLOW_GUIDE.sql
+   → Daily admin tasks
+   → View new signups
+   → Payment verification
+
+📄 This file (COMPLETE_WORKFLOW.txt)
+   → Visual overview
+   → Database relationships
+   → Troubleshooting
+
+========================================

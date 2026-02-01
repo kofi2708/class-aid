@@ -1,0 +1,211 @@
+========================================
+ZOOM MEETING LINKS - COMPLETE WORKFLOW
+========================================
+
+📋 OVERVIEW
+-----------
+After adding this feature, you can add Zoom/Google Meet links to 
+class schedules. Students will see a "Join Class" button that 
+opens the meeting link automatically.
+
+========================================
+STEP-BY-STEP WORKFLOW
+========================================
+
+STEP 1: ADD THE meeting_link COLUMN
+------------------------------------
+□ Open Supabase Dashboard → SQL Editor
+□ Run the migration file: ADD_MEETING_LINKS.sql
+□ This adds the meeting_link column to class_schedules table
+
+STEP 2: CREATE YOUR ZOOM MEETINGS
+----------------------------------
+□ Go to Zoom.us (or Google Meet, Teams, etc.)
+□ Create recurring meeting for each subject
+□ Example meetings:
+   • Form 1 Mathematics: https://zoom.us/j/1111111111
+   • Form 1 Physics: https://zoom.us/j/2222222222
+   • Form 2 Mathematics: https://zoom.us/j/3333333333
+
+STEP 3: ADD LINKS TO SCHEDULES
+-------------------------------
+
+Option A - Add when creating NEW schedule:
+------------------------------------------
+INSERT INTO class_schedules (
+    class_id, 
+    subject, 
+    teacher_id, 
+    day_of_week, 
+    start_time, 
+    end_time, 
+    is_recurring,
+    meeting_link  ← Add this!
+)
+VALUES (
+    (SELECT id FROM classes WHERE name = 'Form 1'),
+    'Mathematics',
+    'TEACHER-ID-HERE',
+    'monday',
+    '08:00',
+    '09:30',
+    true,
+    'https://zoom.us/j/1111111111'  ← Your Zoom link
+);
+
+Option B - Update EXISTING schedule:
+-------------------------------------
+UPDATE class_schedules 
+SET meeting_link = 'https://zoom.us/j/1111111111'
+WHERE id = 'YOUR-SCHEDULE-ID';
+
+OR update all Mathematics classes at once:
+UPDATE class_schedules 
+SET meeting_link = 'https://zoom.us/j/1111111111'
+WHERE subject = 'Mathematics' AND class_id = (SELECT id FROM classes WHERE name = 'Form 1');
+
+STEP 4: TEST IN THE APP
+------------------------
+□ Student logs in
+□ Goes to Schedules tab
+□ Sees "Join Class" button on schedules with meeting_link
+□ Clicks button → Zoom opens automatically
+□ Student joins the meeting
+
+========================================
+EXAMPLES
+========================================
+
+Example 1: All virtual classes
+--------------------------------
+-- Form 1 has all classes online
+UPDATE class_schedules 
+SET meeting_link = 
+    CASE subject
+        WHEN 'Mathematics' THEN 'https://zoom.us/j/math1234'
+        WHEN 'Physics' THEN 'https://zoom.us/j/phys1234'
+        WHEN 'Chemistry' THEN 'https://zoom.us/j/chem1234'
+        WHEN 'Biology' THEN 'https://zoom.us/j/bio1234'
+    END
+WHERE class_id = (SELECT id FROM classes WHERE name = 'Form 1');
+
+Example 2: Hybrid schedule
+----------------------------
+-- Some classes online, some in-person
+-- Monday & Wednesday: Online (has meeting_link)
+-- Tuesday & Thursday: In-person (meeting_link = NULL)
+
+UPDATE class_schedules 
+SET meeting_link = 'https://zoom.us/j/math1234'
+WHERE subject = 'Mathematics' 
+  AND day_of_week IN ('monday', 'wednesday');
+
+-- No update needed for in-person classes, leave meeting_link as NULL
+
+Example 3: Different links per form
+------------------------------------
+-- Form 1 Mathematics
+UPDATE class_schedules 
+SET meeting_link = 'https://zoom.us/j/form1math'
+WHERE subject = 'Mathematics' 
+  AND class_id = (SELECT id FROM classes WHERE name = 'Form 1');
+
+-- Form 2 Mathematics (different link)
+UPDATE class_schedules 
+SET meeting_link = 'https://zoom.us/j/form2math'
+WHERE subject = 'Mathematics' 
+  AND class_id = (SELECT id FROM classes WHERE name = 'Form 2');
+
+========================================
+VERIFICATION QUERIES
+========================================
+
+-- Check which schedules have meeting links
+SELECT 
+    c.name as class_name,
+    cs.subject,
+    cs.day_of_week,
+    cs.start_time,
+    CASE 
+        WHEN cs.meeting_link IS NOT NULL THEN '✅ Virtual'
+        ELSE '🏫 In-person'
+    END as class_type,
+    cs.meeting_link
+FROM class_schedules cs
+JOIN classes c ON cs.class_id = c.id
+ORDER BY c.name, cs.day_of_week, cs.start_time;
+
+-- Count virtual vs in-person classes
+SELECT 
+    c.name as class_name,
+    COUNT(CASE WHEN cs.meeting_link IS NOT NULL THEN 1 END) as virtual_classes,
+    COUNT(CASE WHEN cs.meeting_link IS NULL THEN 1 END) as in_person_classes,
+    COUNT(*) as total_classes
+FROM class_schedules cs
+JOIN classes c ON cs.class_id = c.id
+GROUP BY c.name;
+
+========================================
+TROUBLESHOOTING
+========================================
+
+❌ "Join Class button doesn't show"
+   Solution: Check if meeting_link is NULL
+   Query: SELECT meeting_link FROM class_schedules WHERE id='X';
+
+❌ "Button shows but nothing happens"
+   Solution: Check if URL is valid and complete
+   - Must start with https://
+   - Example: https://zoom.us/j/1234567890
+   - NOT just: zoom.us/j/1234567890
+
+❌ "Opens wrong meeting"
+   Solution: Check if meeting_link is correct
+   Query: SELECT subject, meeting_link FROM class_schedules 
+          WHERE class_id='X';
+
+❌ "Want to convert virtual class to in-person"
+   Solution: Set meeting_link to NULL
+   Query: UPDATE class_schedules SET meeting_link = NULL 
+          WHERE id='SCHEDULE-ID';
+
+========================================
+BEST PRACTICES
+========================================
+
+✅ DO:
+   • Use recurring Zoom meetings (same link every week)
+   • Test links before adding to database
+   • Use descriptive Zoom meeting names
+   • Keep a spreadsheet of all your meeting links
+   • Use same link for same subject across days
+
+❌ DON'T:
+   • Use one-time Zoom links (they expire!)
+   • Share personal meeting room IDs
+   • Forget to set password on Zoom meetings
+   • Mix up links between different forms/classes
+
+💡 PRO TIPS:
+   • Create a "Form 1 Mathematics" recurring Zoom meeting
+   • Use that same link for all Form 1 Math schedules
+   • Easier for students to remember
+   • Easier for you to manage
+
+========================================
+QUICK REFERENCE
+========================================
+
+Add link to schedule:
+UPDATE class_schedules SET meeting_link = 'ZOOM-URL' WHERE id='X';
+
+Remove link:
+UPDATE class_schedules SET meeting_link = NULL WHERE id='X';
+
+Check links:
+SELECT subject, meeting_link FROM class_schedules WHERE class_id='X';
+
+Bulk update same subject:
+UPDATE class_schedules SET meeting_link = 'URL' WHERE subject='X';
+
+========================================

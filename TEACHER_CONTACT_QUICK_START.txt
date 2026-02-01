@@ -1,0 +1,127 @@
+========================================
+TEACHER CONTACT INFO - QUICK START
+========================================
+
+📋 STEP 1: ADD COLUMNS TO DATABASE
+-----------------------------------
+Run in Supabase SQL Editor:
+
+ALTER TABLE class_teachers 
+ADD COLUMN IF NOT EXISTS contact_number text,
+ADD COLUMN IF NOT EXISTS whatsapp_link text;
+
+✅ Done! Columns added.
+
+========================================
+📋 STEP 2: ADD CONTACT INFO
+========================================
+
+Quick Method - Update all Form 1 teachers:
+------------------------------------------
+
+-- Mrs. Sarah Johnson - Mathematics
+UPDATE class_teachers 
+SET contact_number = '+233 50 123 4567', 
+    whatsapp_link = 'https://wa.me/233501234567'
+WHERE class_id = (SELECT id FROM classes WHERE name = 'Form 1')
+  AND subject = 'Mathematics';
+
+-- Mr. David Mensah - Physics
+UPDATE class_teachers 
+SET contact_number = '+233 50 234 5678', 
+    whatsapp_link = 'https://wa.me/233502345678'
+WHERE class_id = (SELECT id FROM classes WHERE name = 'Form 1')
+  AND subject = 'Physics';
+
+-- Dr. Grace Asante - Chemistry
+UPDATE class_teachers 
+SET contact_number = '+233 50 345 6789', 
+    whatsapp_link = 'https://wa.me/233503456789'
+WHERE class_id = (SELECT id FROM classes WHERE name = 'Form 1')
+  AND subject = 'Chemistry';
+
+-- Repeat for Form 2, Form 3...
+
+========================================
+📋 STEP 3: VERIFY
+========================================
+
+SELECT 
+    c.name as class_name,
+    t.name as teacher_name,
+    ct.subject,
+    ct.contact_number,
+    ct.whatsapp_link
+FROM class_teachers ct
+JOIN classes c ON ct.class_id = c.id
+JOIN teachers t ON ct.teacher_id = t.id
+WHERE c.name = 'Form 1'
+ORDER BY ct.subject;
+
+========================================
+✅ DONE! STUDENTS WILL NOW SEE:
+========================================
+
+In Reachout Tab:
+┌────────────────────────────────┐
+│ Mrs. Sarah Johnson             │
+│ Mathematics                    │
+│                                │
+│ 📱 +233 50 123 4567           │
+│ [Chat on WhatsApp] → Clickable│
+└────────────────────────────────┘
+
+When they tap "Chat on WhatsApp":
+→ Opens WhatsApp app automatically
+→ Goes directly to teacher's chat
+→ Ready to send message!
+
+========================================
+💡 QUICK TIPS:
+========================================
+
+1. Phone Format (contact_number):
+   ✅ GOOD: "+233 50 123 4567" (can have spaces)
+   ✅ GOOD: "+233501234567" (no spaces also OK)
+
+2. WhatsApp Link Format (whatsapp_link):
+   ✅ GOOD: "https://wa.me/233501234567" (NO spaces!)
+   ❌ BAD: "https://wa.me/+233 50 123 4567" (has spaces)
+   ❌ BAD: "wa.me/233501234567" (missing https://)
+
+3. Test Links:
+   Open in browser first to test:
+   https://wa.me/233501234567
+   If it opens WhatsApp, it works!
+
+========================================
+🔧 COMMON QUERIES:
+========================================
+
+Update one teacher:
+-------------------
+UPDATE class_teachers 
+SET contact_number = 'PHONE', whatsapp_link = 'LINK'
+WHERE id = 'CLASS-TEACHER-ID';
+
+Update all classes for one teacher:
+-----------------------------------
+UPDATE class_teachers 
+SET contact_number = 'PHONE', whatsapp_link = 'LINK'
+WHERE teacher_id = (SELECT id FROM teachers WHERE name = 'Teacher Name');
+
+Find teachers missing contact:
+------------------------------
+SELECT c.name, t.name, ct.subject
+FROM class_teachers ct
+JOIN classes c ON ct.class_id = c.id
+JOIN teachers t ON ct.teacher_id = t.id
+WHERE ct.contact_number IS NULL;
+
+Remove contact info:
+-------------------
+UPDATE class_teachers 
+SET contact_number = NULL, whatsapp_link = NULL
+WHERE id = 'CLASS-TEACHER-ID';
+
+========================================

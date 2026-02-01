@@ -1,0 +1,24 @@
+# Expo
+.expo/
+.expo-shared/
+dist/
+
+# Node modules
+node_modules/
+
+# Local env files
+.env*.local
+.env
+
+# Build files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS files
+.DS_Store
+*.pem
+
+# Debug files
+*.map
