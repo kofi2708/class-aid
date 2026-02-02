@@ -15,6 +15,7 @@ import {
   Modal,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowLeft,
   Save,
@@ -34,8 +35,11 @@ import {
   ChevronDown,
   Link2,
   Search,
+  Upload,
+  Film,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { supabase } from '@/lib/supabase';
 import { 
   difficultConceptsService, 
   syllabusService,
@@ -72,12 +76,6 @@ const subjectThemes: Record<string, { primary: string; gradient: [string, string
   'elective-physics': { primary: '#B71C1C', gradient: ['#B71C1C', '#C62828', '#D32F2F'] },
 };
 
-const DIFFICULTY_OPTIONS = [
-  { value: 'easy', label: 'Easy', color: '#166534', bg: '#DCFCE7' },
-  { value: 'medium', label: 'Medium', color: '#92400E', bg: '#FEF3C7' },
-  { value: 'hard', label: 'Hard', color: '#991B1B', bg: '#FEE2E2' },
-];
-
 const KEY_POINT_TYPES = [
   { value: 'tip', label: 'Tip', icon: Lightbulb, color: '#1D4ED8', bg: '#DBEAFE' },
   { value: 'warning', label: 'Warning', icon: AlertTriangle, color: '#DC2626', bg: '#FEE2E2' },
@@ -103,7 +101,6 @@ export default function ConceptEditScreen() {
   // Basic info
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [difficultyLevel, setDifficultyLevel] = useState<'easy' | 'medium' | 'hard'>('medium');
   const [isPublished, setIsPublished] = useState(false);
   
   // Topic linking
@@ -134,6 +131,14 @@ export default function ConceptEditScreen() {
   const [newKeyPointText, setNewKeyPointText] = useState('');
   const [newKeyPointType, setNewKeyPointType] = useState<'tip' | 'warning' | 'important' | 'example'>('tip');
 
+  // Video upload modal state
+  const [showVideoUploadModal, setShowVideoUploadModal] = useState(false);
+  const [pendingVideoUri, setPendingVideoUri] = useState<string | null>(null);
+  const [pendingVideoExt, setPendingVideoExt] = useState<string>('mp4');
+  const [uploadVideoTitle, setUploadVideoTitle] = useState('');
+  const [uploadVideoCaption, setUploadVideoCaption] = useState('');
+  const [uploadProgress, setUploadProgress] = useState(0);
+
   const subjectSlug = id as string;
   const theme = subjectThemes[subjectSlug] || subjectThemes['core-mathematics'];
   const isCreating = mode === 'create';
@@ -161,7 +166,6 @@ export default function ConceptEditScreen() {
       if (data) {
         setTitle(data.title);
         setDescription(data.description || '');
-        setDifficultyLevel(data.difficulty_level);
         setIsPublished(data.is_published);
         setExplanations(data.explanations || []);
         setVideos(data.videos || []);
@@ -209,7 +213,6 @@ export default function ConceptEditScreen() {
           topic_id: conceptMode === 'topic' ? selectedTopicId! : undefined,
           title: title.trim(),
           description: description.trim() || undefined,
-          difficulty_level: difficultyLevel,
           category: conceptMode === 'general' ? category : undefined,
           is_published: isPublished,
         });
@@ -230,7 +233,6 @@ export default function ConceptEditScreen() {
           topic_id: conceptMode === 'topic' ? selectedTopicId! : undefined,
           title: title.trim(),
           description: description.trim() || undefined,
-          difficulty_level: difficultyLevel,
           category: conceptMode === 'general' ? category : undefined,
           is_published: isPublished,
         });
@@ -296,6 +298,8 @@ export default function ConceptEditScreen() {
   };
 
   // Video handlers
+  const [uploadingVideo, setUploadingVideo] = useState(false);
+
   const handleAddVideo = async () => {
     if (!newVideoTitle.trim() || !newVideoUrl.trim()) {
       Alert.alert('Error', 'Please fill in title and URL');
@@ -327,6 +331,135 @@ export default function ConceptEditScreen() {
     } catch (error) {
       Alert.alert('Error', 'Failed to delete video');
     }
+  };
+
+  const handleUploadVideo = async () => {
+    // Request permissions
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission Required', 'Please allow access to your media library to upload videos');
+      return;
+    }
+
+    try {
+      // Pick video from gallery
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['videos'],
+        allowsEditing: false,
+        quality: 1,
+      });
+
+      if (result.canceled || !result.assets[0]) {
+        return;
+      }
+
+      const video = result.assets[0];
+      const fileExt = (video.uri.split('.').pop() || 'mp4').toLowerCase();
+      
+      // Store video info and show modal for title/caption
+      setPendingVideoUri(video.uri);
+      setPendingVideoExt(fileExt);
+      setUploadVideoTitle('');
+      setUploadVideoCaption('');
+      setShowVideoUploadModal(true);
+    } catch (error) {
+      console.error('Pick video error:', error);
+      Alert.alert('Error', 'Failed to select video. Please try again.');
+    }
+  };
+
+  const handleConfirmVideoUpload = async () => {
+    if (!pendingVideoUri) return;
+    
+    if (!uploadVideoTitle.trim()) {
+      Alert.alert('Required', 'Please enter a title for the video');
+      return;
+    }
+
+    setUploadingVideo(true);
+    setUploadProgress(0);
+    setShowVideoUploadModal(false);
+
+    try {
+      // Generate unique filename
+      const fileName = `${Date.now()}_${Math.random().toString(36).substring(7)}.${pendingVideoExt}`;
+      const filePath = `concept-videos/${conceptId}/${fileName}`;
+
+      // Map file extension to correct MIME type
+      const mimeTypes: Record<string, string> = {
+        'mp4': 'video/mp4',
+        'mov': 'video/quicktime',
+        'm4v': 'video/x-m4v',
+        'avi': 'video/x-msvideo',
+        'wmv': 'video/x-ms-wmv',
+        'webm': 'video/webm',
+        'mkv': 'video/x-matroska',
+        '3gp': 'video/3gpp',
+      };
+      const contentType = mimeTypes[pendingVideoExt] || 'video/mp4';
+
+      setUploadProgress(10);
+
+      // Read file and upload to Supabase Storage
+      const response = await fetch(pendingVideoUri);
+      const blob = await response.blob();
+      
+      setUploadProgress(40);
+      
+      const { data: uploadData, error: uploadError } = await supabase.storage
+        .from('videos')
+        .upload(filePath, blob, {
+          contentType: contentType,
+          upsert: false,
+        });
+
+      if (uploadError) {
+        throw uploadError;
+      }
+
+      setUploadProgress(80);
+
+      // Get public URL
+      const { data: urlData } = supabase.storage
+        .from('videos')
+        .getPublicUrl(filePath);
+
+      console.log('Video uploaded, public URL:', urlData.publicUrl);
+
+      // Create video record with title and caption
+      const newVid = await difficultConceptsService.createVideo({
+        concept_id: conceptId!,
+        title: uploadVideoTitle.trim(),
+        video_url: urlData.publicUrl,
+        video_type: 'upload',
+        description: uploadVideoCaption.trim() || undefined,
+      });
+      
+      setVideos([...videos, newVid]);
+      setUploadProgress(100);
+      
+      // Clear pending state
+      setPendingVideoUri(null);
+      setPendingVideoExt('mp4');
+      setUploadVideoTitle('');
+      setUploadVideoCaption('');
+      
+      Alert.alert('Success', 'Video uploaded successfully!');
+    } catch (error: any) {
+      console.error('Upload error:', error);
+      Alert.alert('Error', error.message || 'Failed to upload video. Please try again.');
+    } finally {
+      setUploadingVideo(false);
+      setUploadProgress(0);
+    }
+  };
+
+  const handleCancelVideoUpload = () => {
+    setShowVideoUploadModal(false);
+    setPendingVideoUri(null);
+    setPendingVideoExt('mp4');
+    setUploadVideoTitle('');
+    setUploadVideoCaption('');
   };
 
   // Key point handlers
@@ -526,30 +659,6 @@ export default function ConceptEditScreen() {
                 />
               </View>
 
-              {/* Difficulty */}
-              <View style={styles.formGroup}>
-                <Text style={styles.label}>Difficulty Level</Text>
-                <View style={styles.optionsRow}>
-                  {DIFFICULTY_OPTIONS.map((opt) => (
-                    <TouchableOpacity
-                      key={opt.value}
-                      style={[
-                        styles.optionButton,
-                        difficultyLevel === opt.value && { backgroundColor: opt.bg, borderColor: opt.color },
-                      ]}
-                      onPress={() => setDifficultyLevel(opt.value as any)}
-                    >
-                      <Text style={[
-                        styles.optionText,
-                        difficultyLevel === opt.value && { color: opt.color, fontWeight: '700' },
-                      ]}>
-                        {opt.label}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-
               {/* Publish Toggle */}
               <TouchableOpacity
                 style={[styles.publishToggle, isPublished && styles.publishToggleActive]}
@@ -631,13 +740,33 @@ export default function ConceptEditScreen() {
                 <View style={styles.card}>
                   <View style={styles.cardHeader}>
                     <Text style={styles.cardTitle}>Videos ({videos.length})</Text>
-                    <TouchableOpacity
-                      style={styles.addSmallButton}
-                      onPress={() => setShowAddVideo(!showAddVideo)}
-                    >
-                      <Plus size={18} color={theme.primary} />
-                    </TouchableOpacity>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TouchableOpacity
+                        style={[styles.addSmallButton, uploadingVideo && { opacity: 0.5 }]}
+                        onPress={handleUploadVideo}
+                        disabled={uploadingVideo}
+                      >
+                        {uploadingVideo ? (
+                          <ActivityIndicator size="small" color={theme.primary} />
+                        ) : (
+                          <Upload size={18} color={theme.primary} />
+                        )}
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.addSmallButton}
+                        onPress={() => setShowAddVideo(!showAddVideo)}
+                      >
+                        <Plus size={18} color={theme.primary} />
+                      </TouchableOpacity>
+                    </View>
                   </View>
+
+                  {uploadingVideo && (
+                    <View style={styles.uploadingBanner}>
+                      <ActivityIndicator size="small" color={theme.primary} />
+                      <Text style={styles.uploadingText}>Uploading video...</Text>
+                    </View>
+                  )}
 
                   {showAddVideo && (
                     <View style={styles.addForm}>
@@ -842,6 +971,107 @@ export default function ConceptEditScreen() {
             </ScrollView>
           </View>
         </View>
+      </Modal>
+
+      {/* Video Upload Modal */}
+      <Modal
+        visible={showVideoUploadModal}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={handleCancelVideoUpload}
+      >
+        <KeyboardAvoidingView 
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <TouchableOpacity 
+            style={styles.modalDismissArea} 
+            activeOpacity={1} 
+            onPress={() => {}}
+          />
+          <View style={[styles.modalContent, styles.videoUploadModal]}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleWrap}>
+                <Film size={24} color={theme.primary} />
+                <Text style={styles.modalTitle}>Upload Video</Text>
+              </View>
+              <TouchableOpacity onPress={handleCancelVideoUpload}>
+                <X size={24} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+            
+            <ScrollView 
+              style={styles.videoUploadForm}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.videoPreviewBadge}>
+                <Video size={20} color="#10B981" />
+                <Text style={styles.videoPreviewText}>Video selected</Text>
+              </View>
+              
+              <View style={styles.formGroup}>
+                <Text style={styles.label}>Video Title *</Text>
+                <TextInput
+                  style={styles.input}
+                  value={uploadVideoTitle}
+                  onChangeText={setUploadVideoTitle}
+                  placeholder="Enter a descriptive title for the video"
+                  placeholderTextColor={THEME.textSecondary}
+                />
+              </View>
+              
+              <View style={styles.formGroup}>
+                <Text style={styles.label}>Caption / Description</Text>
+                <TextInput
+                  style={[styles.input, styles.captionInput]}
+                  value={uploadVideoCaption}
+                  onChangeText={setUploadVideoCaption}
+                  placeholder="Add a caption to describe what students will learn from this video..."
+                  placeholderTextColor={THEME.textSecondary}
+                  multiline
+                  numberOfLines={4}
+                  textAlignVertical="top"
+                />
+              </View>
+
+              {uploadingVideo && (
+                <View style={styles.uploadProgressContainer}>
+                  <View style={styles.uploadProgressBar}>
+                    <View style={[styles.uploadProgressFill, { width: `${uploadProgress}%` }]} />
+                  </View>
+                  <Text style={styles.uploadProgressText}>Uploading... {uploadProgress}%</Text>
+                </View>
+              )}
+              
+              <View style={{ height: 20 }} />
+            </ScrollView>
+            
+            <View style={styles.videoUploadActions}>
+              <TouchableOpacity 
+                style={styles.cancelUploadBtn} 
+                onPress={handleCancelVideoUpload}
+                disabled={uploadingVideo}
+              >
+                <Text style={styles.cancelUploadBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={[styles.confirmUploadBtn, { backgroundColor: theme.primary }, uploadingVideo && { opacity: 0.6 }]} 
+                onPress={handleConfirmVideoUpload}
+                disabled={uploadingVideo}
+              >
+                {uploadingVideo ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Upload size={18} color="#FFFFFF" />
+                    <Text style={styles.confirmUploadBtnText}>Upload Video</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -1302,5 +1532,109 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: THEME.textSecondary,
     textAlign: 'center',
+  },
+  uploadingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    backgroundColor: THEME.primaryBg,
+    borderRadius: 10,
+    marginBottom: 12,
+  },
+  uploadingText: {
+    fontSize: 14,
+    color: THEME.primary,
+    fontWeight: '500',
+  },
+  // Video Upload Modal Styles
+  videoUploadModal: {
+    maxHeight: '70%',
+    marginTop: 'auto',
+  },
+  modalDismissArea: {
+    flex: 1,
+  },
+  modalTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  videoUploadForm: {
+    padding: 20,
+    maxHeight: 300,
+  },
+  videoPreviewBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    alignSelf: 'flex-start',
+    backgroundColor: '#D1FAE5',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    marginBottom: 20,
+  },
+  videoPreviewText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#059669',
+  },
+  captionInput: {
+    height: 100,
+    paddingTop: 12,
+  },
+  uploadProgressContainer: {
+    marginTop: 16,
+  },
+  uploadProgressBar: {
+    height: 6,
+    backgroundColor: '#E2E8F0',
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  uploadProgressFill: {
+    height: '100%',
+    backgroundColor: '#8B5CF6',
+    borderRadius: 3,
+  },
+  uploadProgressText: {
+    fontSize: 13,
+    color: THEME.textSecondary,
+    marginTop: 8,
+    textAlign: 'center',
+  },
+  videoUploadActions: {
+    flexDirection: 'row',
+    gap: 12,
+    padding: 20,
+    paddingTop: 0,
+  },
+  cancelUploadBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    alignItems: 'center',
+  },
+  cancelUploadBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: THEME.textSecondary,
+  },
+  confirmUploadBtn: {
+    flex: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 12,
+  },
+  confirmUploadBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

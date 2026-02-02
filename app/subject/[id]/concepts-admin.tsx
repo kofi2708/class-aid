@@ -19,6 +19,7 @@ import {
   Brain,
   Plus,
   ChevronRight,
+  ChevronDown,
   Edit3,
   Trash2,
   Eye,
@@ -28,12 +29,15 @@ import {
   Layers,
   BookOpen,
   Sparkles,
-  Link2,
+  Calendar,
+  FolderOpen,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { 
   difficultConceptsService, 
+  syllabusService,
   DifficultConcept,
+  SyllabusYear,
   GENERAL_CONCEPT_CATEGORIES,
 } from '@/lib/supabase';
 
@@ -72,26 +76,49 @@ const subjectNames: Record<string, string> = {
   'elective-physics': 'Elective Physics',
 };
 
-const difficultyColors = {
-  easy: { bg: '#DCFCE7', text: '#166534' },
-  medium: { bg: '#FEF3C7', text: '#92400E' },
-  hard: { bg: '#FEE2E2', text: '#991B1B' },
-};
+type ViewMode = 'syllabus' | 'general';
 
-type ConceptType = 'all' | 'topic' | 'general';
+interface GroupedConcepts {
+  [yearId: string]: {
+    yearName: string;
+    terms: {
+      [termId: string]: {
+        termName: string;
+        topics: {
+          [topicId: string]: {
+            topicTitle: string;
+            concepts: DifficultConcept[];
+          };
+        };
+      };
+    };
+  };
+}
+
+interface GeneralGroup {
+  category: string;
+  concepts: DifficultConcept[];
+}
 
 export default function ConceptsAdminScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [concepts, setConcepts] = useState<DifficultConcept[]>([]);
-  const [filter, setFilter] = useState<ConceptType>('all');
+  const [syllabusYears, setSyllabusYears] = useState<SyllabusYear[]>([]);
+  const [viewMode, setViewMode] = useState<ViewMode>('syllabus');
+  
+  // Expanded states
+  const [expandedYears, setExpandedYears] = useState<Set<string>>(new Set());
+  const [expandedTerms, setExpandedTerms] = useState<Set<string>>(new Set());
+  const [expandedTopics, setExpandedTopics] = useState<Set<string>>(new Set());
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
 
   const subjectSlug = id as string;
   const theme = subjectThemes[subjectSlug] || subjectThemes['core-mathematics'];
   const subjectName = subjectNames[subjectSlug] || 'Subject';
 
-  const loadConcepts = useCallback(async (isRefresh = false) => {
+  const loadData = useCallback(async (isRefresh = false) => {
     try {
       if (isRefresh) {
         setRefreshing(true);
@@ -99,10 +126,20 @@ export default function ConceptsAdminScreen() {
         setLoading(true);
       }
 
+      // Load syllabus structure
+      const years = await syllabusService.getSyllabusForSubject(subjectSlug);
+      setSyllabusYears(years);
+
+      // Load all concepts for admin
       const data = await difficultConceptsService.getAllConceptsForAdmin(subjectSlug);
       setConcepts(data);
+      
+      // Auto-expand first year if nothing expanded
+      if (years.length > 0 && expandedYears.size === 0) {
+        setExpandedYears(new Set([years[0].id]));
+      }
     } catch (error) {
-      console.error('Error loading concepts:', error);
+      console.error('Error loading data:', error);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -111,20 +148,125 @@ export default function ConceptsAdminScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      loadConcepts();
-    }, [loadConcepts])
+      loadData();
+    }, [loadData])
   );
 
   const onRefresh = useCallback(() => {
-    loadConcepts(true);
-  }, [loadConcepts]);
+    loadData(true);
+  }, [loadData]);
+
+  // Group concepts by year > term > topic
+  const groupedConcepts: GroupedConcepts = {};
+  const topicConceptsMap = new Map<string, DifficultConcept[]>();
+  
+  // Build topic -> concepts map
+  concepts.filter(c => c.topic_id).forEach(concept => {
+    const existing = topicConceptsMap.get(concept.topic_id!) || [];
+    topicConceptsMap.set(concept.topic_id!, [...existing, concept]);
+  });
+
+  // Build hierarchical structure
+  syllabusYears.forEach(year => {
+    groupedConcepts[year.id] = {
+      yearName: year.name,
+      terms: {},
+    };
+    
+    (year.terms || []).forEach(term => {
+      groupedConcepts[year.id].terms[term.id] = {
+        termName: term.name,
+        topics: {},
+      };
+      
+      (term.topics || []).forEach(topic => {
+        const topicConcepts = topicConceptsMap.get(topic.id) || [];
+        if (topicConcepts.length > 0) {
+          groupedConcepts[year.id].terms[term.id].topics[topic.id] = {
+            topicTitle: topic.title,
+            concepts: topicConcepts,
+          };
+        }
+      });
+    });
+  });
+
+  // Group general concepts by category
+  const generalGroups: GeneralGroup[] = [];
+  const generalConcepts = concepts.filter(c => !c.topic_id);
+  const categoryMap = new Map<string, DifficultConcept[]>();
+  
+  generalConcepts.forEach(concept => {
+    const cat = concept.category || 'Uncategorized';
+    const existing = categoryMap.get(cat) || [];
+    categoryMap.set(cat, [...existing, concept]);
+  });
+  
+  categoryMap.forEach((concepts, category) => {
+    generalGroups.push({ category, concepts });
+  });
+
+  // Stats
+  const topicConceptCount = concepts.filter(c => c.topic_id).length;
+  const generalConceptCount = concepts.filter(c => !c.topic_id).length;
+  const publishedCount = concepts.filter(c => c.is_published).length;
+  const draftCount = concepts.filter(c => !c.is_published).length;
+
+  // Toggle functions
+  const toggleYear = (yearId: string) => {
+    setExpandedYears(prev => {
+      const next = new Set(prev);
+      if (next.has(yearId)) {
+        next.delete(yearId);
+      } else {
+        next.add(yearId);
+      }
+      return next;
+    });
+  };
+
+  const toggleTerm = (termId: string) => {
+    setExpandedTerms(prev => {
+      const next = new Set(prev);
+      if (next.has(termId)) {
+        next.delete(termId);
+      } else {
+        next.add(termId);
+      }
+      return next;
+    });
+  };
+
+  const toggleTopic = (topicId: string) => {
+    setExpandedTopics(prev => {
+      const next = new Set(prev);
+      if (next.has(topicId)) {
+        next.delete(topicId);
+      } else {
+        next.add(topicId);
+      }
+      return next;
+    });
+  };
+
+  const toggleCategory = (category: string) => {
+    setExpandedCategories(prev => {
+      const next = new Set(prev);
+      if (next.has(category)) {
+        next.delete(category);
+      } else {
+        next.add(category);
+      }
+      return next;
+    });
+  };
 
   const handleTogglePublish = async (concept: DifficultConcept) => {
     try {
       await difficultConceptsService.updateConcept(concept.id, {
         is_published: !concept.is_published,
       });
-      loadConcepts(true);
+      loadData(true);
     } catch (error) {
       Alert.alert('Error', 'Failed to update concept');
     }
@@ -142,7 +284,7 @@ export default function ConceptsAdminScreen() {
           onPress: async () => {
             try {
               await difficultConceptsService.deleteConcept(concept.id);
-              loadConcepts(true);
+              loadData(true);
             } catch (error) {
               Alert.alert('Error', 'Failed to delete concept');
             }
@@ -163,17 +305,91 @@ export default function ConceptsAdminScreen() {
     });
   };
 
-  const filteredConcepts = concepts.filter(c => {
-    if (filter === 'all') return true;
-    if (filter === 'topic') return !!c.topic_id;
-    if (filter === 'general') return !c.topic_id;
-    return true;
-  });
+  // Count concepts in a term
+  const getTermConceptCount = (termId: string): number => {
+    const termData = Object.values(groupedConcepts).find(y => y.terms[termId]);
+    if (!termData) return 0;
+    return Object.values(termData.terms[termId].topics).reduce(
+      (sum, topic) => sum + topic.concepts.length, 0
+    );
+  };
 
-  const topicConcepts = concepts.filter(c => c.topic_id);
-  const generalConcepts = concepts.filter(c => !c.topic_id);
-  const publishedCount = concepts.filter(c => c.is_published).length;
-  const draftCount = concepts.filter(c => !c.is_published).length;
+  // Count concepts in a year
+  const getYearConceptCount = (yearId: string): number => {
+    const yearData = groupedConcepts[yearId];
+    if (!yearData) return 0;
+    return Object.values(yearData.terms).reduce((sum, term) => {
+      return sum + Object.values(term.topics).reduce((s, t) => s + t.concepts.length, 0);
+    }, 0);
+  };
+
+  const renderConceptCard = (concept: DifficultConcept) => (
+    <View key={concept.id} style={styles.conceptCard}>
+      <TouchableOpacity
+        style={styles.conceptMain}
+        onPress={() => navigateToEdit(concept.id)}
+      >
+        <View style={styles.conceptInfo}>
+          <View style={styles.conceptHeader}>
+            <Text style={styles.conceptTitle} numberOfLines={2}>
+              {concept.title}
+            </Text>
+            {!concept.is_published && (
+              <View style={styles.draftBadge}>
+                <Text style={styles.draftText}>Draft</Text>
+              </View>
+            )}
+          </View>
+
+          {/* Content counts */}
+          <View style={styles.contentCounts}>
+            <View style={styles.countItem}>
+              <Video size={12} color="#6366F1" />
+              <Text style={styles.countText}>{concept.video_count || 0}</Text>
+            </View>
+            <View style={styles.countItem}>
+              <FileText size={12} color="#10B981" />
+              <Text style={styles.countText}>{concept.explanation_count || 0}</Text>
+            </View>
+            <View style={styles.countItem}>
+              <Eye size={12} color="#94A3B8" />
+              <Text style={styles.countText}>{concept.view_count}</Text>
+            </View>
+          </View>
+        </View>
+        <ChevronRight size={18} color="#CBD5E1" />
+      </TouchableOpacity>
+
+      {/* Actions */}
+      <View style={styles.actions}>
+        <TouchableOpacity
+          style={[
+            styles.actionButton,
+            concept.is_published ? styles.unpublishButton : styles.publishButton,
+          ]}
+          onPress={() => handleTogglePublish(concept)}
+        >
+          {concept.is_published ? (
+            <EyeOff size={14} color="#F59E0B" />
+          ) : (
+            <Eye size={14} color="#10B981" />
+          )}
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.actionButton, styles.editButton]}
+          onPress={() => navigateToEdit(concept.id)}
+        >
+          <Edit3 size={14} color={theme.primary} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.actionButton, styles.deleteButton]}
+          onPress={() => handleDelete(concept)}
+        >
+          <Trash2 size={14} color="#EF4444" />
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
 
   if (loading) {
     return (
@@ -219,174 +435,226 @@ export default function ConceptsAdminScreen() {
         <View style={styles.statsRow}>
           <View style={styles.statCard}>
             <View style={[styles.statIcon, { backgroundColor: THEME.primaryBg }]}>
-              <Layers size={20} color={THEME.primary} />
+              <Layers size={18} color={THEME.primary} />
             </View>
             <Text style={styles.statNumber}>{concepts.length}</Text>
             <Text style={styles.statLabel}>Total</Text>
           </View>
           <View style={styles.statCard}>
             <View style={[styles.statIcon, { backgroundColor: '#DCFCE7' }]}>
-              <Eye size={20} color="#10B981" />
+              <Eye size={18} color="#10B981" />
             </View>
             <Text style={styles.statNumber}>{publishedCount}</Text>
             <Text style={styles.statLabel}>Published</Text>
           </View>
           <View style={styles.statCard}>
             <View style={[styles.statIcon, { backgroundColor: '#FEF3C7' }]}>
-              <EyeOff size={20} color="#F59E0B" />
+              <EyeOff size={18} color="#F59E0B" />
             </View>
             <Text style={styles.statNumber}>{draftCount}</Text>
             <Text style={styles.statLabel}>Drafts</Text>
           </View>
         </View>
 
-        {/* Type Filter */}
-        <View style={styles.filterRow}>
+        {/* View Mode Toggle */}
+        <View style={styles.viewToggle}>
           <TouchableOpacity
-            style={[styles.filterPill, filter === 'all' && { backgroundColor: theme.primary }]}
-            onPress={() => setFilter('all')}
+            style={[styles.viewToggleBtn, viewMode === 'syllabus' && { backgroundColor: theme.primary }]}
+            onPress={() => setViewMode('syllabus')}
           >
-            <Text style={[styles.filterText, filter === 'all' && styles.filterTextActive]}>
-              All ({concepts.length})
+            <BookOpen size={16} color={viewMode === 'syllabus' ? '#FFF' : '#64748B'} />
+            <Text style={[styles.viewToggleText, viewMode === 'syllabus' && styles.viewToggleTextActive]}>
+              By Topic ({topicConceptCount})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.filterPill, filter === 'topic' && { backgroundColor: theme.primary }]}
-            onPress={() => setFilter('topic')}
+            style={[styles.viewToggleBtn, viewMode === 'general' && { backgroundColor: theme.primary }]}
+            onPress={() => setViewMode('general')}
           >
-            <BookOpen size={14} color={filter === 'topic' ? '#FFF' : '#64748B'} />
-            <Text style={[styles.filterText, filter === 'topic' && styles.filterTextActive]}>
-              Topic ({topicConcepts.length})
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.filterPill, filter === 'general' && { backgroundColor: theme.primary }]}
-            onPress={() => setFilter('general')}
-          >
-            <Sparkles size={14} color={filter === 'general' ? '#FFF' : '#64748B'} />
-            <Text style={[styles.filterText, filter === 'general' && styles.filterTextActive]}>
-              General ({generalConcepts.length})
+            <Sparkles size={16} color={viewMode === 'general' ? '#FFF' : '#64748B'} />
+            <Text style={[styles.viewToggleText, viewMode === 'general' && styles.viewToggleTextActive]}>
+              General ({generalConceptCount})
             </Text>
           </TouchableOpacity>
         </View>
 
-        {/* Concepts List */}
-        {filteredConcepts.length === 0 ? (
-          <View style={styles.emptyState}>
-            <Brain size={48} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>No Concepts Yet</Text>
-            <Text style={styles.emptyText}>
-              Add difficult concepts to help students understand challenging topics
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.conceptsList}>
-            {filteredConcepts.map((concept) => {
-              const diff = difficultyColors[concept.difficulty_level] || difficultyColors.medium;
-              const isTopicBased = !!concept.topic_id;
-
+        {/* Syllabus View - Grouped by Year > Term > Topic */}
+        {viewMode === 'syllabus' && (
+          <View style={styles.groupedList}>
+            {syllabusYears.map(year => {
+              const yearConceptCount = getYearConceptCount(year.id);
+              const isYearExpanded = expandedYears.has(year.id);
+              
               return (
-                <View key={concept.id} style={styles.conceptCard}>
-                  {/* Type Indicator */}
-                  <View style={[
-                    styles.typeIndicator,
-                    { backgroundColor: isTopicBased ? '#DBEAFE' : '#FEF3C7' },
-                  ]}>
-                    {isTopicBased ? (
-                      <Link2 size={14} color="#1D4ED8" />
-                    ) : (
-                      <Sparkles size={14} color="#D97706" />
-                    )}
-                  </View>
-
+                <View key={year.id} style={styles.yearSection}>
+                  {/* Year Header */}
                   <TouchableOpacity
-                    style={styles.conceptMain}
-                    onPress={() => navigateToEdit(concept.id)}
+                    style={styles.yearHeader}
+                    onPress={() => toggleYear(year.id)}
                   >
-                    <View style={styles.conceptInfo}>
-                      <View style={styles.conceptHeader}>
-                        <Text style={styles.conceptTitle} numberOfLines={2}>
-                          {concept.title}
+                    <View style={styles.yearHeaderLeft}>
+                      <View style={[styles.yearIcon, { backgroundColor: theme.light }]}>
+                        <Calendar size={18} color={theme.primary} />
+                      </View>
+                      <View>
+                        <Text style={styles.yearTitle}>{year.name}</Text>
+                        <Text style={styles.yearSubtitle}>
+                          {yearConceptCount} concept{yearConceptCount !== 1 ? 's' : ''}
                         </Text>
-                        <View style={[styles.diffBadge, { backgroundColor: diff.bg }]}>
-                          <Text style={[styles.diffText, { color: diff.text }]}>
-                            {concept.difficulty_level}
-                          </Text>
-                        </View>
-                      </View>
-
-                      {/* Topic or Category */}
-                      <View style={styles.conceptMeta}>
-                        {isTopicBased ? (
-                          <>
-                            <BookOpen size={12} color="#1D4ED8" />
-                            <Text style={[styles.metaText, { color: '#1D4ED8' }]}>
-                              {concept.topic_title || 'Linked to topic'}
-                            </Text>
-                            {concept.year_name && (
-                              <Text style={styles.metaSubtext}>• {concept.year_name}</Text>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles size={12} color="#D97706" />
-                            <Text style={[styles.metaText, { color: '#D97706' }]}>
-                              {concept.category || 'General'}
-                            </Text>
-                          </>
-                        )}
-                      </View>
-
-                      {/* Content counts */}
-                      <View style={styles.contentCounts}>
-                        <View style={styles.countItem}>
-                          <Video size={12} color="#6366F1" />
-                          <Text style={styles.countText}>{concept.video_count || 0}</Text>
-                        </View>
-                        <View style={styles.countItem}>
-                          <FileText size={12} color="#10B981" />
-                          <Text style={styles.countText}>{concept.explanation_count || 0}</Text>
-                        </View>
-                        <View style={styles.countItem}>
-                          <Eye size={12} color="#94A3B8" />
-                          <Text style={styles.countText}>{concept.view_count}</Text>
-                        </View>
                       </View>
                     </View>
-                    <ChevronRight size={20} color="#CBD5E1" />
+                    <ChevronDown 
+                      size={20} 
+                      color="#64748B" 
+                      style={{ transform: [{ rotate: isYearExpanded ? '180deg' : '0deg' }] }}
+                    />
                   </TouchableOpacity>
 
-                  {/* Actions */}
-                  <View style={styles.actions}>
-                    <TouchableOpacity
-                      style={[
-                        styles.actionButton,
-                        concept.is_published ? styles.unpublishButton : styles.publishButton,
-                      ]}
-                      onPress={() => handleTogglePublish(concept)}
-                    >
-                      {concept.is_published ? (
-                        <EyeOff size={16} color="#F59E0B" />
-                      ) : (
-                        <Eye size={16} color="#10B981" />
-                      )}
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.actionButton, styles.editButton]}
-                      onPress={() => navigateToEdit(concept.id)}
-                    >
-                      <Edit3 size={16} color={theme.primary} />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.actionButton, styles.deleteButton]}
-                      onPress={() => handleDelete(concept)}
-                    >
-                      <Trash2 size={16} color="#EF4444" />
-                    </TouchableOpacity>
-                  </View>
+                  {/* Terms */}
+                  {isYearExpanded && (
+                    <View style={styles.termsContainer}>
+                      {(year.terms || []).map(term => {
+                        const termConceptCount = getTermConceptCount(term.id);
+                        const isTermExpanded = expandedTerms.has(term.id);
+                        const termTopics = groupedConcepts[year.id]?.terms[term.id]?.topics || {};
+                        const hasTopics = Object.keys(termTopics).length > 0;
+
+                        if (!hasTopics && termConceptCount === 0) return null;
+
+                        return (
+                          <View key={term.id} style={styles.termSection}>
+                            {/* Term Header */}
+                            <TouchableOpacity
+                              style={styles.termHeader}
+                              onPress={() => toggleTerm(term.id)}
+                            >
+                              <View style={styles.termHeaderLeft}>
+                                <FolderOpen size={16} color="#64748B" />
+                                <Text style={styles.termTitle}>{term.name}</Text>
+                                <View style={styles.termBadge}>
+                                  <Text style={styles.termBadgeText}>{termConceptCount}</Text>
+                                </View>
+                              </View>
+                              <ChevronDown 
+                                size={18} 
+                                color="#94A3B8" 
+                                style={{ transform: [{ rotate: isTermExpanded ? '180deg' : '0deg' }] }}
+                              />
+                            </TouchableOpacity>
+
+                            {/* Topics */}
+                            {isTermExpanded && hasTopics && (
+                              <View style={styles.topicsContainer}>
+                                {Object.entries(termTopics).map(([topicId, topicData]) => {
+                                  const isTopicExpanded = expandedTopics.has(topicId);
+                                  
+                                  return (
+                                    <View key={topicId} style={styles.topicSection}>
+                                      {/* Topic Header */}
+                                      <TouchableOpacity
+                                        style={styles.topicHeader}
+                                        onPress={() => toggleTopic(topicId)}
+                                      >
+                                        <View style={styles.topicHeaderLeft}>
+                                          <View style={styles.topicDot} />
+                                          <Text style={styles.topicTitle} numberOfLines={1}>
+                                            {topicData.topicTitle}
+                                          </Text>
+                                          <View style={[styles.topicBadge, { backgroundColor: theme.light }]}>
+                                            <Text style={[styles.topicBadgeText, { color: theme.primary }]}>
+                                              {topicData.concepts.length}
+                                            </Text>
+                                          </View>
+                                        </View>
+                                        <ChevronDown 
+                                          size={16} 
+                                          color="#CBD5E1" 
+                                          style={{ transform: [{ rotate: isTopicExpanded ? '180deg' : '0deg' }] }}
+                                        />
+                                      </TouchableOpacity>
+
+                                      {/* Concepts under topic */}
+                                      {isTopicExpanded && (
+                                        <View style={styles.conceptsContainer}>
+                                          {topicData.concepts.map(renderConceptCard)}
+                                        </View>
+                                      )}
+                                    </View>
+                                  );
+                                })}
+                              </View>
+                            )}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
                 </View>
               );
             })}
+
+            {topicConceptCount === 0 && (
+              <View style={styles.emptyState}>
+                <BookOpen size={48} color="#94A3B8" />
+                <Text style={styles.emptyTitle}>No Topic Concepts</Text>
+                <Text style={styles.emptyText}>
+                  Add concepts linked to syllabus topics
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* General View - Grouped by Category */}
+        {viewMode === 'general' && (
+          <View style={styles.groupedList}>
+            {generalGroups.map(group => {
+              const isExpanded = expandedCategories.has(group.category);
+              
+              return (
+                <View key={group.category} style={styles.categorySection}>
+                  {/* Category Header */}
+                  <TouchableOpacity
+                    style={styles.categoryHeader}
+                    onPress={() => toggleCategory(group.category)}
+                  >
+                    <View style={styles.categoryHeaderLeft}>
+                      <View style={[styles.categoryIcon, { backgroundColor: '#FEF3C7' }]}>
+                        <Sparkles size={18} color="#D97706" />
+                      </View>
+                      <View>
+                        <Text style={styles.categoryTitle}>{group.category}</Text>
+                        <Text style={styles.categorySubtitle}>
+                          {group.concepts.length} concept{group.concepts.length !== 1 ? 's' : ''}
+                        </Text>
+                      </View>
+                    </View>
+                    <ChevronDown 
+                      size={20} 
+                      color="#64748B" 
+                      style={{ transform: [{ rotate: isExpanded ? '180deg' : '0deg' }] }}
+                    />
+                  </TouchableOpacity>
+
+                  {/* Concepts */}
+                  {isExpanded && (
+                    <View style={styles.conceptsContainer}>
+                      {group.concepts.map(renderConceptCard)}
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+
+            {generalGroups.length === 0 && (
+              <View style={styles.emptyState}>
+                <Sparkles size={48} color="#94A3B8" />
+                <Text style={styles.emptyTitle}>No General Concepts</Text>
+                <Text style={styles.emptyText}>
+                  Add concepts that apply across all topics
+                </Text>
+              </View>
+            )}
           </View>
         )}
 
@@ -458,14 +726,14 @@ const styles = StyleSheet.create({
   },
   statsRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
     marginBottom: 16,
   },
   statCard: {
     flex: 1,
     backgroundColor: THEME.white,
     borderRadius: 14,
-    padding: 14,
+    padding: 12,
     alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -474,46 +742,291 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   statIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  statNumber: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: THEME.textPrimary,
+  },
+  statLabel: {
+    fontSize: 11,
+    color: THEME.textSecondary,
+    marginTop: 2,
+  },
+  viewToggle: {
+    flexDirection: 'row',
+    backgroundColor: THEME.white,
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 16,
+  },
+  viewToggleBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  viewToggleText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  viewToggleTextActive: {
+    color: '#FFFFFF',
+  },
+  groupedList: {
+    gap: 12,
+  },
+  // Year styles
+  yearSection: {
+    backgroundColor: THEME.white,
+    borderRadius: 16,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  yearHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 14,
+  },
+  yearHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  yearIcon: {
     width: 40,
     height: 40,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 8,
   },
-  statNumber: {
-    fontSize: 20,
-    fontWeight: '800',
+  yearTitle: {
+    fontSize: 16,
+    fontWeight: '700',
     color: THEME.textPrimary,
   },
-  statLabel: {
+  yearSubtitle: {
     fontSize: 12,
     color: THEME.textSecondary,
     marginTop: 2,
   },
-  filterRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 20,
+  termsContainer: {
+    borderTopWidth: 1,
+    borderTopColor: THEME.border,
   },
-  filterPill: {
+  // Term styles
+  termSection: {
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.border,
+  },
+  termHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    backgroundColor: '#FAFAFA',
+  },
+  termHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  termTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: THEME.textPrimary,
+  },
+  termBadge: {
+    backgroundColor: THEME.primaryBg,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  termBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.primary,
+  },
+  topicsContainer: {
+    paddingLeft: 16,
+  },
+  // Topic styles
+  topicSection: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  topicHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingRight: 16,
+    paddingLeft: 8,
+  },
+  topicHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  topicDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#CBD5E1',
+  },
+  topicTitle: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: THEME.textPrimary,
+    flex: 1,
+  },
+  topicBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  topicBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  conceptsContainer: {
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    gap: 8,
+  },
+  // Category styles
+  categorySection: {
     backgroundColor: THEME.white,
+    borderRadius: 16,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  categoryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 14,
+  },
+  categoryHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  categoryIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  categoryTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: THEME.textPrimary,
+  },
+  categorySubtitle: {
+    fontSize: 12,
+    color: THEME.textSecondary,
+    marginTop: 2,
+  },
+  // Concept card styles
+  conceptCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: THEME.border,
   },
-  filterText: {
-    fontSize: 13,
+  conceptMain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+  },
+  conceptInfo: {
+    flex: 1,
+  },
+  conceptHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  conceptTitle: {
+    flex: 1,
+    fontSize: 14,
     fontWeight: '600',
+    color: THEME.textPrimary,
+    lineHeight: 18,
+  },
+  draftBadge: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  draftText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#D97706',
+    textTransform: 'uppercase',
+  },
+  contentCounts: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 8,
+  },
+  countItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  countText: {
+    fontSize: 11,
     color: THEME.textSecondary,
   },
-  filterTextActive: {
-    color: '#FFFFFF',
+  actions: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingBottom: 10,
+  },
+  actionButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  publishButton: {
+    backgroundColor: '#D1FAE5',
+  },
+  unpublishButton: {
+    backgroundColor: '#FEF3C7',
+  },
+  editButton: {
+    backgroundColor: '#EDE9FE',
+  },
+  deleteButton: {
+    backgroundColor: '#FEE2E2',
   },
   emptyState: {
     alignItems: 'center',
@@ -532,110 +1045,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 8,
     lineHeight: 20,
-  },
-  conceptsList: {
-    gap: 12,
-  },
-  conceptCard: {
-    backgroundColor: THEME.white,
-    borderRadius: 16,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  typeIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  conceptMain: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 14,
-    paddingTop: 8,
-  },
-  conceptInfo: {
-    flex: 1,
-  },
-  conceptHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  conceptTitle: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '700',
-    color: THEME.textPrimary,
-    lineHeight: 20,
-  },
-  diffBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  diffText: {
-    fontSize: 10,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
-  conceptMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 6,
-  },
-  metaText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  metaSubtext: {
-    fontSize: 12,
-    color: THEME.textSecondary,
-  },
-  contentCounts: {
-    flexDirection: 'row',
-    gap: 14,
-    marginTop: 10,
-  },
-  countItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  countText: {
-    fontSize: 12,
-    color: THEME.textSecondary,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingBottom: 14,
-  },
-  actionButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  publishButton: {
-    backgroundColor: '#D1FAE5',
-  },
-  unpublishButton: {
-    backgroundColor: '#FEF3C7',
-  },
-  editButton: {
-    backgroundColor: '#EDE9FE',
-  },
-  deleteButton: {
-    backgroundColor: '#FEE2E2',
   },
   fab: {
     position: 'absolute',

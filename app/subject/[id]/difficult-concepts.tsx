@@ -35,6 +35,7 @@ import {
   Star,
   TrendingUp,
   Clock,
+  Layers,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -49,6 +50,21 @@ import {
 } from '@/lib/supabase';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+// Theme colors - matching syllabus dark header with orange accent from card
+const THEME = {
+  slate: '#1E293B',
+  slateMid: '#334155',
+  slateLight: '#475569',
+  // Orange/amber accent from the difficult concepts card
+  primary: '#D97706',
+  primaryLight: '#FBBF24',
+  primaryBg: '#FEF3C7',
+  white: '#FFFFFF',
+  surface: '#F8FAFC',
+  textPrimary: '#0F172A',
+  textSecondary: '#64748B',
+};
 
 const subjectThemes: Record<string, { primary: string; gradient: [string, string, string]; light: string }> = {
   'elective-mathematics': { primary: '#22592d', gradient: ['#1a4a24', '#22592d', '#2E7D32'], light: '#E8F5E9' },
@@ -81,7 +97,7 @@ export default function DifficultConceptsScreen() {
   const [syllabusYears, setSyllabusYears] = useState<SyllabusYear[]>([]);
   const [selectedYear, setSelectedYear] = useState<string | null>(null);
   const [topicConcepts, setTopicConcepts] = useState<Map<string, DifficultConcept[]>>(new Map());
-  const [expandedTopics, setExpandedTopics] = useState<Set<string>>(new Set());
+  const [expandedTerms, setExpandedTerms] = useState<Set<string>>(new Set());
   
   // General concepts data
   const [generalCategories, setGeneralCategories] = useState<GeneralConceptCategory[]>([]);
@@ -130,10 +146,18 @@ export default function DifficultConceptsScreen() {
       conceptsByTopic.forEach(g => totalConcepts += g.concepts.length);
       general.forEach(g => totalConcepts += g.concepts.length);
       
+      // Count ALL syllabus topics from all years
+      let totalTopicsFromSyllabus = 0;
+      years.forEach(year => {
+        (year.terms || []).forEach(term => {
+          totalTopicsFromSyllabus += (term.topics || []).length;
+        });
+      });
+      
       setStats({
         totalConcepts,
         totalVideos: totalVids,
-        totalTopics: conceptsByTopic.length,
+        totalTopics: totalTopicsFromSyllabus,
       });
 
       // Animate in
@@ -160,15 +184,15 @@ export default function DifficultConceptsScreen() {
     loadData();
   }, [loadData]);
 
-  const toggleTopic = (topicId: string) => {
-    setExpandedTopics(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(topicId)) {
-        newSet.delete(topicId);
-      } else {
-        newSet.add(topicId);
-      }
-      return newSet;
+  const navigateToTopicConcepts = (topicId: string, topicTitle: string, termName: string) => {
+    router.push({
+      pathname: '/subject/[id]/topic-concepts',
+      params: { 
+        id: subjectSlug, 
+        topicId,
+        topicTitle: encodeURIComponent(topicTitle),
+        termName: encodeURIComponent(termName),
+      },
     });
   };
 
@@ -198,18 +222,37 @@ export default function DifficultConceptsScreen() {
     });
   };
 
-  // Get topics for selected year
-  const getTopicsForYear = () => {
+  const toggleTerm = (termId: string) => {
+    setExpandedTerms(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(termId)) {
+        newSet.delete(termId);
+      } else {
+        newSet.add(termId);
+      }
+      return newSet;
+    });
+  };
+
+  // Get terms for selected year
+  const getTermsForYear = (): SyllabusTerm[] => {
     const year = syllabusYears.find(y => y.id === selectedYear);
     if (!year) return [];
-    
-    const topics: { topic: SyllabusTopic; term: SyllabusTerm }[] = [];
-    (year.terms || []).forEach(term => {
-      (term.topics || []).forEach(topic => {
-        topics.push({ topic, term });
-      });
+    return year.terms || [];
+  };
+
+  // Get total topics count for a term
+  const getTermTopicsCount = (term: SyllabusTerm): number => {
+    return (term.topics || []).length;
+  };
+
+  // Get total concepts count for a term
+  const getTermConceptsCount = (term: SyllabusTerm): number => {
+    let count = 0;
+    (term.topics || []).forEach(topic => {
+      count += (topicConcepts.get(topic.id) || []).length;
     });
-    return topics;
+    return count;
   };
 
   const getCategoryIcon = (category: string) => {
@@ -237,91 +280,122 @@ export default function DifficultConceptsScreen() {
     return (
       <SafeAreaView style={styles.loadingContainer}>
         <StatusBar barStyle="dark-content" />
-        <ActivityIndicator size="large" color={theme.primary} />
+        <ActivityIndicator size="large" color={THEME.primary} />
         <Text style={styles.loadingText}>Loading concepts...</Text>
       </SafeAreaView>
     );
   }
 
-  const topicsForYear = getTopicsForYear();
+  const termsForYear = getTermsForYear();
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" />
       
-      {/* Gradient Header */}
-      <LinearGradient colors={theme.gradient} style={styles.header}>
-        <View style={styles.headerTop}>
-          <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-            <ArrowLeft size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.adminButton} onPress={navigateToAdmin}>
-            <Settings size={20} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
-        
-        <View style={styles.headerContent}>
-          <View style={styles.headerIcon}>
-            <Brain size={28} color="#FFFFFF" />
-          </View>
-          <Text style={styles.headerTitle}>Difficult Concepts</Text>
-          <Text style={styles.headerSubtitle}>{subjectName}</Text>
-        </View>
-
-        {/* Stats Row */}
-        <View style={styles.statsRow}>
-          <View style={styles.statItem}>
-            <Text style={styles.statNumber}>{stats.totalConcepts}</Text>
-            <Text style={styles.statLabel}>Concepts</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Text style={styles.statNumber}>{stats.totalVideos}</Text>
-            <Text style={styles.statLabel}>Videos</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Text style={styles.statNumber}>{stats.totalTopics}</Text>
-            <Text style={styles.statLabel}>Topics</Text>
-          </View>
-        </View>
-      </LinearGradient>
-
-      {/* View Mode Tabs */}
-      <View style={styles.tabContainer}>
-        <TouchableOpacity
-          style={[styles.tab, viewMode === 'syllabus' && { backgroundColor: theme.primary }]}
-          onPress={() => setViewMode('syllabus')}
-        >
-          <BookOpen size={18} color={viewMode === 'syllabus' ? '#FFFFFF' : theme.primary} />
-          <Text style={[styles.tabText, viewMode === 'syllabus' && styles.tabTextActive]}>
-            By Syllabus Topic
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tab, viewMode === 'general' && { backgroundColor: theme.primary }]}
-          onPress={() => setViewMode('general')}
-        >
-          <Sparkles size={18} color={viewMode === 'general' ? '#FFFFFF' : theme.primary} />
-          <Text style={[styles.tabText, viewMode === 'general' && styles.tabTextActive]}>
-            General Concepts
-          </Text>
-        </TouchableOpacity>
-      </View>
-
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={theme.primary}
-            colors={[theme.primary]}
+            tintColor={THEME.primary}
+            colors={[THEME.primary]}
           />
         }
       >
+        {/* Dark Slate Header - Like Syllabus */}
+        <LinearGradient
+          colors={[THEME.slate, THEME.slateMid, THEME.slateLight]}
+          style={styles.headerGradient}
+        >
+          {/* Decorative patterns */}
+          <View style={styles.headerPatterns}>
+            <View style={styles.patternCircle1} />
+            <View style={styles.patternCircle2} />
+          </View>
+
+          <View style={styles.headerNav}>
+            <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
+              <ArrowLeft size={22} color="#FFFFFF" strokeWidth={2} />
+            </TouchableOpacity>
+            <Text style={styles.headerNavTitle}>Difficult Concepts</Text>
+            <TouchableOpacity style={styles.adminButton} onPress={navigateToAdmin}>
+              <Settings size={20} color="#FFFFFF" strokeWidth={2} />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.headerContent}>
+            {/* Icon with gradient - using orange accent */}
+            <LinearGradient
+              colors={[THEME.primary, THEME.primaryLight]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.headerIconLarge}
+            >
+              <Brain size={32} color="#FFFFFF" strokeWidth={1.8} />
+            </LinearGradient>
+            <Text style={styles.subjectName}>{subjectName}</Text>
+            <Text style={styles.headerSubtitle}>Master Challenging Topics</Text>
+
+            {/* Stats Row */}
+            <View style={styles.statsRow}>
+              <View style={styles.statBox}>
+                <View style={styles.statIconBg}>
+                  <Lightbulb size={16} color={THEME.white} />
+                </View>
+                <View>
+                  <Text style={styles.statNumber}>{stats.totalConcepts}</Text>
+                  <Text style={styles.statLabel}>Concepts</Text>
+                </View>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statBox}>
+                <View style={styles.statIconBg}>
+                  <Video size={16} color={THEME.white} />
+                </View>
+                <View>
+                  <Text style={styles.statNumber}>{stats.totalVideos}</Text>
+                  <Text style={styles.statLabel}>Videos</Text>
+                </View>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statBox}>
+                <View style={styles.statIconBg}>
+                  <Layers size={16} color={THEME.white} />
+                </View>
+                <View>
+                  <Text style={styles.statNumber}>{stats.totalTopics}</Text>
+                  <Text style={styles.statLabel}>Topics</Text>
+                </View>
+              </View>
+            </View>
+          </View>
+        </LinearGradient>
+
+        {/* Content Container with curved top */}
+        <View style={styles.contentContainer}>
+          {/* View Mode Tabs */}
+          <View style={styles.tabContainer}>
+            <TouchableOpacity
+              style={[styles.tab, viewMode === 'syllabus' && { backgroundColor: THEME.primary }]}
+              onPress={() => setViewMode('syllabus')}
+            >
+              <BookOpen size={18} color={viewMode === 'syllabus' ? '#FFFFFF' : THEME.primary} />
+              <Text style={[styles.tabText, viewMode === 'syllabus' && styles.tabTextActive]}>
+                By Syllabus Topic
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.tab, viewMode === 'general' && { backgroundColor: THEME.primary }]}
+              onPress={() => setViewMode('general')}
+            >
+              <Sparkles size={18} color={viewMode === 'general' ? '#FFFFFF' : THEME.primary} />
+              <Text style={[styles.tabText, viewMode === 'general' && styles.tabTextActive]}>
+                General Concepts
+              </Text>
+            </TouchableOpacity>
+          </View>
         {viewMode === 'syllabus' ? (
           <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
             {/* Year Selector */}
@@ -333,7 +407,7 @@ export default function DifficultConceptsScreen() {
                       key={year.id}
                       style={[
                         styles.yearPill,
-                        selectedYear === year.id && { backgroundColor: theme.primary },
+                        selectedYear === year.id && { backgroundColor: THEME.primary },
                       ]}
                       onPress={() => setSelectedYear(year.id)}
                     >
@@ -349,8 +423,8 @@ export default function DifficultConceptsScreen() {
               </View>
             )}
 
-            {/* Topics List */}
-            {topicsForYear.length === 0 ? (
+            {/* Terms and Topics List */}
+            {termsForYear.length === 0 ? (
               <View style={styles.emptyState}>
                 <BookOpen size={48} color="#94A3B8" />
                 <Text style={styles.emptyTitle}>No Topics Yet</Text>
@@ -359,107 +433,80 @@ export default function DifficultConceptsScreen() {
                 </Text>
               </View>
             ) : (
-              <View style={styles.topicsList}>
-                {topicsForYear.map(({ topic, term }) => {
-                  const concepts = topicConcepts.get(topic.id) || [];
-                  const isExpanded = expandedTopics.has(topic.id);
-                  const hasConcepts = concepts.length > 0;
+              <View style={styles.termsList}>
+                {termsForYear.map((term) => {
+                  const isExpanded = expandedTerms.has(term.id);
+                  const topicsCount = getTermTopicsCount(term);
+                  const conceptsCount = getTermConceptsCount(term);
+                  const topics = term.topics || [];
 
                   return (
-                    <View key={topic.id} style={styles.topicCard}>
+                    <View key={term.id} style={styles.termCard}>
+                      {/* Term Header */}
                       <TouchableOpacity
-                        style={styles.topicHeader}
-                        onPress={() => hasConcepts && toggleTopic(topic.id)}
-                        activeOpacity={hasConcepts ? 0.7 : 1}
+                        style={styles.termHeader}
+                        onPress={() => toggleTerm(term.id)}
+                        activeOpacity={0.7}
                       >
-                        <View style={[styles.topicIconWrap, { backgroundColor: theme.light }]}>
-                          <BookOpen size={20} color={theme.primary} />
-                        </View>
-                        <View style={styles.topicInfo}>
-                          <Text style={styles.topicTitle} numberOfLines={2}>
-                            {topic.title}
-                          </Text>
-                          <Text style={styles.topicMeta}>
-                            {term.name} • {concepts.length} concept{concepts.length !== 1 ? 's' : ''}
-                          </Text>
-                        </View>
-                        {hasConcepts && (
-                          <View style={styles.topicArrow}>
-                            {isExpanded ? (
-                              <ChevronDown size={22} color="#64748B" />
-                            ) : (
-                              <ChevronRight size={22} color="#64748B" />
-                            )}
+                        <View style={styles.termHeaderLeft}>
+                          <View style={styles.termIconWrap}>
+                            <Layers size={18} color={THEME.primary} />
                           </View>
-                        )}
+                          <View style={styles.termInfo}>
+                            <Text style={styles.termTitle}>{term.name}</Text>
+                            <Text style={styles.termMeta}>
+                              {topicsCount} topic{topicsCount !== 1 ? 's' : ''}
+                              {conceptsCount > 0 && ` • ${conceptsCount} concept${conceptsCount !== 1 ? 's' : ''}`}
+                            </Text>
+                          </View>
+                        </View>
+                        <ChevronDown
+                          size={22}
+                          color={THEME.primary}
+                          style={{ transform: [{ rotate: isExpanded ? '180deg' : '0deg' }] }}
+                        />
                       </TouchableOpacity>
 
-                      {isExpanded && hasConcepts && (
-                        <View style={styles.conceptsList}>
-                          {concepts.map((concept, idx) => {
-                            const diff = getDifficultyStyle(concept.difficulty_level);
+                      {/* Topics under this term */}
+                      {isExpanded && topics.length > 0 && (
+                        <View style={styles.topicsList}>
+                          {topics.map((topic, idx) => {
+                            const concepts = topicConcepts.get(topic.id) || [];
+                            const conceptCount = concepts.length;
+
                             return (
                               <TouchableOpacity
-                                key={concept.id}
+                                key={topic.id}
                                 style={[
-                                  styles.conceptCard,
-                                  idx === concepts.length - 1 && { marginBottom: 0 },
+                                  styles.topicCard,
+                                  idx === topics.length - 1 && styles.topicCardLast,
                                 ]}
-                                onPress={() => navigateToConceptDetail(concept.id)}
-                                activeOpacity={0.8}
+                                onPress={() => navigateToTopicConcepts(topic.id, topic.title, term.name)}
+                                activeOpacity={0.7}
                               >
-                                <View style={[styles.conceptAccent, { backgroundColor: theme.primary }]} />
-                                <View style={styles.conceptContent}>
-                                  <View style={styles.conceptTop}>
-                                    <Text style={styles.conceptTitle} numberOfLines={2}>
-                                      {concept.title}
-                                    </Text>
-                                    <View style={[styles.diffBadge, { backgroundColor: diff.bg }]}>
-                                      <Text style={[styles.diffText, { color: diff.color }]}>
-                                        {diff.label}
-                                      </Text>
-                                    </View>
-                                  </View>
-                                  {concept.description && (
-                                    <Text style={styles.conceptDesc} numberOfLines={2}>
-                                      {concept.description}
-                                    </Text>
-                                  )}
-                                  <View style={styles.conceptMeta}>
-                                    {(concept.video_count || 0) > 0 && (
-                                      <View style={styles.metaItem}>
-                                        <Video size={14} color="#6366F1" />
-                                        <Text style={styles.metaText}>
-                                          {concept.video_count} video{concept.video_count !== 1 ? 's' : ''}
-                                        </Text>
+                                <View style={styles.topicRow}>
+                                  <View style={styles.topicDot} />
+                                  <Text style={styles.topicTitle} numberOfLines={2}>
+                                    {topic.title}
+                                  </Text>
+                                  <View style={styles.topicRight}>
+                                    {conceptCount > 0 && (
+                                      <View style={styles.conceptCountBadge}>
+                                        <Text style={styles.conceptCountText}>{conceptCount}</Text>
                                       </View>
                                     )}
-                                    {(concept.explanation_count || 0) > 0 && (
-                                      <View style={styles.metaItem}>
-                                        <FileText size={14} color="#10B981" />
-                                        <Text style={styles.metaText}>
-                                          {concept.explanation_count} section{concept.explanation_count !== 1 ? 's' : ''}
-                                        </Text>
-                                      </View>
-                                    )}
-                                    <View style={styles.metaItem}>
-                                      <Eye size={14} color="#94A3B8" />
-                                      <Text style={styles.metaText}>{concept.view_count}</Text>
-                                    </View>
+                                    <ChevronRight size={18} color="#CBD5E1" />
                                   </View>
                                 </View>
-                                <ChevronRight size={20} color="#CBD5E1" />
                               </TouchableOpacity>
                             );
                           })}
                         </View>
                       )}
 
-                      {!hasConcepts && (
-                        <View style={styles.noConceptsHint}>
-                          <Text style={styles.noConceptsText}>
-                            No difficult concepts added yet
-                          </Text>
+                      {isExpanded && topics.length === 0 && (
+                        <View style={styles.noTopicsHint}>
+                          <Text style={styles.noTopicsText}>No topics in this term yet</Text>
                         </View>
                       )}
                     </View>
@@ -479,7 +526,7 @@ export default function DifficultConceptsScreen() {
                   Add concepts that apply across all topics
                 </Text>
                 <TouchableOpacity
-                  style={[styles.addButton, { backgroundColor: theme.primary }]}
+                  style={[styles.addButton, { backgroundColor: THEME.primary }]}
                   onPress={navigateToAdmin}
                 >
                   <Text style={styles.addButtonText}>Add Concepts</Text>
@@ -497,20 +544,17 @@ export default function DifficultConceptsScreen() {
                         style={styles.categoryHeader}
                         onPress={() => toggleCategory(cat.category)}
                       >
-                        <View style={[styles.categoryIconWrap, { backgroundColor: theme.light }]}>
-                          <CategoryIcon size={22} color={theme.primary} />
-                        </View>
-                        <View style={styles.categoryInfo}>
-                          <Text style={styles.categoryTitle}>{cat.category}</Text>
-                          <Text style={styles.categoryCount}>
-                            {cat.concepts.length} concept{cat.concepts.length !== 1 ? 's' : ''}
+                        <View style={[styles.categoryBadge, { backgroundColor: THEME.primaryBg }]}>
+                          <Text style={[styles.categoryBadgeText, { color: THEME.primary }]}>
+                            {cat.concepts.length}
                           </Text>
                         </View>
-                        {isExpanded ? (
-                          <ChevronDown size={22} color="#64748B" />
-                        ) : (
-                          <ChevronRight size={22} color="#64748B" />
-                        )}
+                        <Text style={styles.categoryTitle}>{cat.category}</Text>
+                        <ChevronDown 
+                          size={20} 
+                          color="#94A3B8" 
+                          style={{ transform: [{ rotate: isExpanded ? '180deg' : '0deg' }] }}
+                        />
                       </TouchableOpacity>
 
                       {isExpanded && (
@@ -521,45 +565,29 @@ export default function DifficultConceptsScreen() {
                               <TouchableOpacity
                                 key={concept.id}
                                 style={[
-                                  styles.conceptCard,
-                                  idx === cat.concepts.length - 1 && { marginBottom: 0 },
+                                  styles.conceptItem,
+                                  idx === cat.concepts.length - 1 && styles.conceptItemLast,
                                 ]}
                                 onPress={() => navigateToConceptDetail(concept.id)}
-                                activeOpacity={0.8}
+                                activeOpacity={0.7}
                               >
-                                <View style={[styles.conceptAccent, { backgroundColor: theme.primary }]} />
-                                <View style={styles.conceptContent}>
-                                  <View style={styles.conceptTop}>
+                                <View style={styles.conceptRow}>
+                                  <Text style={styles.conceptNumber}>{idx + 1}</Text>
+                                  <View style={styles.conceptContent}>
                                     <Text style={styles.conceptTitle} numberOfLines={2}>
                                       {concept.title}
                                     </Text>
-                                    <View style={[styles.diffBadge, { backgroundColor: diff.bg }]}>
-                                      <Text style={[styles.diffText, { color: diff.color }]}>
-                                        {diff.label}
+                                    {concept.description && (
+                                      <Text style={styles.conceptDesc} numberOfLines={1}>
+                                        {concept.description}
                                       </Text>
-                                    </View>
+                                    )}
                                   </View>
-                                  {concept.description && (
-                                    <Text style={styles.conceptDesc} numberOfLines={2}>
-                                      {concept.description}
-                                    </Text>
-                                  )}
-                                  <View style={styles.conceptMeta}>
-                                    {(concept.video_count || 0) > 0 && (
-                                      <View style={styles.metaItem}>
-                                        <Video size={14} color="#6366F1" />
-                                        <Text style={styles.metaText}>{concept.video_count}</Text>
-                                      </View>
-                                    )}
-                                    {(concept.explanation_count || 0) > 0 && (
-                                      <View style={styles.metaItem}>
-                                        <FileText size={14} color="#10B981" />
-                                        <Text style={styles.metaText}>{concept.explanation_count}</Text>
-                                      </View>
-                                    )}
+                                  <View style={styles.conceptRight}>
+                                    <View style={[styles.diffDot, { backgroundColor: diff.color }]} />
+                                    <ChevronRight size={18} color="#CBD5E1" />
                                   </View>
                                 </View>
-                                <ChevronRight size={20} color="#CBD5E1" />
                               </TouchableOpacity>
                             );
                           })}
@@ -573,8 +601,9 @@ export default function DifficultConceptsScreen() {
           </Animated.View>
         )}
 
-        {/* Bottom Spacing */}
-        <View style={{ height: 40 }} />
+          {/* Bottom Spacing */}
+          <View style={{ height: 40 }} />
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -583,7 +612,10 @@ export default function DifficultConceptsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: THEME.surface,
+  },
+  scrollView: {
+    flex: 1,
   },
   loadingContainer: {
     flex: 1,
@@ -596,88 +628,151 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#64748B',
   },
-  header: {
-    paddingHorizontal: 20,
-    paddingBottom: 24,
+  // Dark Slate Header Styles - matching syllabus
+  headerGradient: {
     paddingTop: Platform.OS === 'android' ? 44 : 12,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
+    paddingBottom: 48,
+    paddingHorizontal: 20,
   },
-  headerTop: {
+  headerPatterns: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    overflow: 'hidden',
+  },
+  patternCircle1: {
+    position: 'absolute',
+    width: 200,
+    height: 200,
+    borderRadius: 100,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    top: -60,
+    right: -40,
+  },
+  patternCircle2: {
+    position: 'absolute',
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    bottom: 20,
+    left: -30,
+  },
+  headerNav: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 20,
+    justifyContent: 'space-between',
+    marginBottom: 28,
+  },
+  headerNavTitle: {
+    fontSize: 17,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   backButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    width: 46,
+    height: 46,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     justifyContent: 'center',
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
   },
   adminButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    width: 46,
+    height: 46,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     justifyContent: 'center',
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
   },
   headerContent: {
     alignItems: 'center',
-    marginBottom: 24,
   },
-  headerIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+  headerIconLarge: {
+    width: 68,
+    height: 68,
+    borderRadius: 22,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 16,
+    shadowColor: THEME.primary,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    elevation: 8,
   },
-  headerTitle: {
-    fontSize: 24,
+  subjectName: {
+    fontSize: 26,
     fontWeight: '800',
     color: '#FFFFFF',
     textAlign: 'center',
+    marginBottom: 6,
+    letterSpacing: -0.5,
   },
   headerSubtitle: {
     fontSize: 15,
-    color: 'rgba(255,255,255,0.8)',
-    marginTop: 4,
+    color: 'rgba(255, 255, 255, 0.75)',
+    marginBottom: 24,
   },
   statsRow: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    borderRadius: 16,
-    paddingVertical: 16,
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderRadius: 20,
+    paddingVertical: 18,
     paddingHorizontal: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
-  statItem: {
+  statBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
     flex: 1,
+    justifyContent: 'center',
+    gap: 10,
+  },
+  statIconBg: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    justifyContent: 'center',
     alignItems: 'center',
   },
   statNumber: {
-    fontSize: 22,
-    fontWeight: '800',
+    fontSize: 18,
+    fontWeight: '700',
     color: '#FFFFFF',
   },
   statLabel: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.7)',
-    marginTop: 2,
+    fontSize: 11,
+    color: 'rgba(255, 255, 255, 0.6)',
   },
   statDivider: {
     width: 1,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    marginHorizontal: 16,
+    height: 36,
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    marginHorizontal: 8,
+  },
+  // Content Container with curved top
+  contentContainer: {
+    backgroundColor: THEME.surface,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    marginTop: -24,
+    paddingTop: 20,
+    paddingHorizontal: 16,
+    minHeight: 400,
   },
   tabContainer: {
     flexDirection: 'row',
-    margin: 16,
+    marginBottom: 20,
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
     padding: 4,
@@ -704,12 +799,6 @@ const styles = StyleSheet.create({
   tabTextActive: {
     color: '#FFFFFF',
   },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-  },
   yearSelector: {
     marginBottom: 20,
   },
@@ -730,160 +819,199 @@ const styles = StyleSheet.create({
   yearPillTextActive: {
     color: '#FFFFFF',
   },
-  topicsList: {
+  // Terms list
+  termsList: {
     gap: 12,
   },
-  topicCard: {
+  termCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  topicHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-  },
-  topicIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  topicInfo: {
-    flex: 1,
-    marginLeft: 14,
-  },
-  topicTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#0F172A',
-    lineHeight: 20,
-  },
-  topicMeta: {
-    fontSize: 13,
-    color: '#64748B',
-    marginTop: 3,
-  },
-  topicArrow: {
-    marginLeft: 8,
-  },
-  noConceptsHint: {
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-  },
-  noConceptsText: {
-    fontSize: 13,
-    color: '#94A3B8',
-    fontStyle: 'italic',
-  },
-  conceptsList: {
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-  },
-  conceptCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    marginBottom: 10,
-    overflow: 'hidden',
-  },
-  conceptAccent: {
-    width: 4,
-    alignSelf: 'stretch',
-  },
-  conceptContent: {
-    flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-  },
-  conceptTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  conceptTitle: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#0F172A',
-    lineHeight: 19,
-  },
-  diffBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  diffText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  conceptDesc: {
-    fontSize: 13,
-    color: '#64748B',
-    marginTop: 6,
-    lineHeight: 18,
-  },
-  conceptMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    marginTop: 10,
-  },
-  metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  metaText: {
-    fontSize: 12,
-    color: '#64748B',
-  },
-  categoriesList: {
-    gap: 12,
-  },
-  categoryCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  categoryHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-  },
-  categoryIconWrap: {
-    width: 48,
-    height: 48,
     borderRadius: 14,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  termHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
+  },
+  termHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  termIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: THEME.primaryBg,
     justifyContent: 'center',
     alignItems: 'center',
+    marginRight: 12,
   },
-  categoryInfo: {
+  termInfo: {
     flex: 1,
-    marginLeft: 14,
   },
-  categoryTitle: {
+  termTitle: {
     fontSize: 16,
     fontWeight: '700',
     color: '#0F172A',
   },
-  categoryCount: {
+  termMeta: {
     fontSize: 13,
     color: '#64748B',
     marginTop: 2,
+  },
+  // Topics list (inside term)
+  topicsList: {
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  topicCard: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  topicCardLast: {
+    borderBottomWidth: 0,
+  },
+  topicRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    paddingLeft: 20,
+  },
+  topicDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: THEME.primary,
+    marginRight: 12,
+  },
+  topicTitle: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#334155',
+    lineHeight: 19,
+    paddingRight: 8,
+  },
+  topicRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  conceptCountBadge: {
+    backgroundColor: THEME.primaryBg,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  conceptCountText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.primary,
+  },
+  noTopicsHint: {
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  noTopicsText: {
+    fontSize: 13,
+    color: '#94A3B8',
+    fontStyle: 'italic',
+  },
+  // General concepts (keeping these for the general tab)
+  conceptsList: {
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  conceptItem: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  conceptItemLast: {
+    borderBottomWidth: 0,
+  },
+  conceptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  conceptNumber: {
+    width: 24,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#CBD5E1',
+  },
+  conceptContent: {
+    flex: 1,
+    paddingRight: 12,
+  },
+  conceptTitle: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#334155',
+    lineHeight: 19,
+  },
+  conceptDesc: {
+    fontSize: 12,
+    color: '#94A3B8',
+    marginTop: 2,
+  },
+  conceptRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  diffDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  categoriesList: {
+    gap: 8,
+  },
+  categoryCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  categoryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+    paddingLeft: 16,
+  },
+  categoryBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  categoryBadgeText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  categoryTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#0F172A',
   },
   emptyState: {
     alignItems: 'center',

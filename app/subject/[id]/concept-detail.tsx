@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   Linking,
   Animated,
   Platform,
+  Image,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import {
@@ -28,12 +29,11 @@ import {
   CheckCircle2,
   Star,
   Zap,
-  Video,
   FileText,
   Target,
   Layers,
   ExternalLink,
-  Share2,
+  Film,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { 
@@ -46,14 +46,14 @@ import {
 
 const { width } = Dimensions.get('window');
 
-// Theme
+// Theme - dark slate header with orange accent
 const THEME = {
   slate: '#1E293B',
   slateMid: '#334155',
   slateLight: '#475569',
-  primary: '#8B5CF6',
-  primaryLight: '#A78BFA',
-  primaryBg: '#F5F3FF',
+  primary: '#D97706',
+  primaryLight: '#FBBF24',
+  primaryBg: '#FEF3C7',
   surface: '#F8FAFC',
   white: '#FFFFFF',
   textPrimary: '#0F172A',
@@ -92,24 +92,35 @@ const keyPointColors = {
   example: { bg: '#D1FAE5', text: '#059669', icon: CheckCircle2 },
 };
 
-// Video Card Component
+// Video Card Component - supports both YouTube and uploaded videos
 interface VideoCardProps {
   video: ConceptVideo;
-  theme: typeof subjectThemes[string];
   index: number;
+  subjectId: string;
 }
 
-const VideoCard = ({ video, theme, index }: VideoCardProps) => {
+const VideoCard = ({ video, index, subjectId }: VideoCardProps) => {
+  const isYouTube = video.video_type === 'youtube';
+  
   const handlePress = async () => {
-    try {
-      if (video.video_type === 'youtube') {
+    if (isYouTube) {
+      // Open YouTube links externally
+      try {
         await Linking.openURL(video.video_url);
-      } else {
-        // Handle uploaded video
-        await Linking.openURL(video.video_url);
+      } catch (error) {
+        console.error('Error opening YouTube:', error);
       }
-    } catch (error) {
-      console.error('Error opening video:', error);
+    } else {
+      // Navigate to video player screen for uploaded videos
+      router.push({
+        pathname: `/subject/[id]/video-player`,
+        params: {
+          id: subjectId,
+          videoUrl: video.video_url,
+          videoTitle: video.title,
+          videoDescription: video.description || '',
+        },
+      });
     }
   };
 
@@ -122,28 +133,51 @@ const VideoCard = ({ video, theme, index }: VideoCardProps) => {
     return null;
   };
 
-  const thumbnailUrl = video.thumbnail_url || (video.video_type === 'youtube' ? getYouTubeThumbnail(video.video_url) : null);
+  const thumbnailUrl = isYouTube ? getYouTubeThumbnail(video.video_url) : null;
 
   return (
-    <TouchableOpacity style={styles.videoCard} onPress={handlePress} activeOpacity={0.8}>
-      <View style={[styles.videoThumbnail, { backgroundColor: theme.light }]}>
-        <View style={[styles.playButton, { backgroundColor: theme.primary }]}>
-          <Play size={24} color="#FFFFFF" fill="#FFFFFF" />
-        </View>
-        {video.video_type === 'youtube' && (
-          <View style={styles.youtubeBadge}>
-            <Text style={styles.youtubeBadgeText}>YouTube</Text>
+    <TouchableOpacity style={styles.videoCard} onPress={handlePress} activeOpacity={0.7}>
+      {/* Thumbnail or Icon */}
+      <View style={[styles.videoThumbnail, !isYouTube && { backgroundColor: THEME.slate }]}>
+        {thumbnailUrl ? (
+          <Image source={{ uri: thumbnailUrl }} style={styles.thumbnailImage} />
+        ) : (
+          <View style={styles.thumbnailPlaceholder}>
+            <Film size={32} color={isYouTube ? '#94A3B8' : THEME.primaryLight} />
           </View>
         )}
+        
+        {/* Play overlay */}
+        <View style={styles.playOverlay}>
+          <View style={[styles.playButton, { backgroundColor: isYouTube ? '#FF0000' : THEME.primary }]}>
+            <Play size={18} color="#FFFFFF" fill="#FFFFFF" />
+          </View>
+        </View>
+        
+        {/* Source badge */}
+        <View style={[styles.sourceBadge, { backgroundColor: isYouTube ? '#FF0000' : THEME.primary }]}>
+          <Text style={styles.sourceBadgeText}>{isYouTube ? 'YouTube' : 'Video'}</Text>
+        </View>
       </View>
+      
+      {/* Info */}
       <View style={styles.videoInfo}>
         <Text style={styles.videoTitle} numberOfLines={2}>{video.title}</Text>
         {video.description && (
-          <Text style={styles.videoDescription} numberOfLines={2}>{video.description}</Text>
+          <Text style={styles.videoDescription} numberOfLines={1}>{video.description}</Text>
         )}
-        <View style={styles.videoMeta}>
-          <ExternalLink size={14} color={theme.primary} />
-          <Text style={[styles.videoMetaText, { color: theme.primary }]}>Watch Video</Text>
+        <View style={styles.videoAction}>
+          {isYouTube ? (
+            <>
+              <ExternalLink size={14} color={THEME.textSecondary} />
+              <Text style={styles.videoActionText}>Open in YouTube</Text>
+            </>
+          ) : (
+            <>
+              <Play size={14} color={THEME.primary} />
+              <Text style={[styles.videoActionText, { color: THEME.primary }]}>Play Video</Text>
+            </>
+          )}
         </View>
       </View>
     </TouchableOpacity>
@@ -250,7 +284,7 @@ export default function ConceptDetailScreen() {
     return (
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="light-content" />
-        <LinearGradient colors={theme.gradient} style={styles.errorHeader}>
+        <LinearGradient colors={[THEME.slate, THEME.slateMid]} style={styles.errorHeader}>
           <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
             <ArrowLeft size={24} color="#FFFFFF" />
           </TouchableOpacity>
@@ -271,25 +305,14 @@ export default function ConceptDetailScreen() {
       
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         {/* Header */}
-        <LinearGradient colors={theme.gradient} style={styles.header}>
+        <LinearGradient colors={[THEME.slate, THEME.slateMid]} style={styles.header}>
           <View style={styles.headerNav}>
             <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
               <ArrowLeft size={24} color="#FFFFFF" strokeWidth={2} />
             </TouchableOpacity>
-            <View style={styles.headerActions}>
-              <TouchableOpacity style={styles.shareButton}>
-                <Share2 size={20} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
           </View>
 
           <View style={styles.headerContent}>
-            <View style={[styles.difficultyBadgeLarge, { backgroundColor: difficulty.bg }]}>
-              <Text style={[styles.difficultyTextLarge, { color: difficulty.text }]}>
-                {difficulty.label}
-              </Text>
-            </View>
-            
             <Text style={styles.conceptTitle}>{concept.title}</Text>
             
             {concept.description && (
@@ -310,10 +333,6 @@ export default function ConceptDetailScreen() {
                   <Text style={styles.metaItemText}>{concept.year_level}</Text>
                 </View>
               )}
-              <View style={styles.metaItem}>
-                <Eye size={14} color="rgba(255,255,255,0.9)" />
-                <Text style={styles.metaItemText}>{concept.view_count} views</Text>
-              </View>
             </View>
           </View>
         </LinearGradient>
@@ -361,7 +380,7 @@ export default function ConceptDetailScreen() {
                 ]}
                 onPress={() => setActiveTab('videos')}
               >
-                <Video size={18} color={activeTab === 'videos' ? theme.primary : THEME.textSecondary} />
+                <Film size={18} color={activeTab === 'videos' ? theme.primary : THEME.textSecondary} />
                 <Text style={[
                   styles.tabText,
                   activeTab === 'videos' && { color: theme.primary, fontWeight: '700' },
@@ -401,7 +420,12 @@ export default function ConceptDetailScreen() {
           {activeTab === 'videos' && hasVideos && (
             <View style={styles.videosContainer}>
               {concept.videos?.map((video, index) => (
-                <VideoCard key={video.id} video={video} theme={theme} index={index} />
+                <VideoCard 
+                  key={video.id} 
+                  video={video} 
+                  index={index}
+                  subjectId={subjectSlug}
+                />
               ))}
             </View>
           )}
@@ -409,7 +433,7 @@ export default function ConceptDetailScreen() {
           {/* No videos message */}
           {activeTab === 'videos' && !hasVideos && (
             <View style={styles.emptyTabContent}>
-              <Video size={40} color={THEME.textSecondary} />
+              <Film size={40} color={THEME.textSecondary} />
               <Text style={styles.emptyTabTitle}>No Videos Yet</Text>
               <Text style={styles.emptyTabText}>
                 Video tutorials for this concept will be added soon.
@@ -652,60 +676,98 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   videoThumbnail: {
-    height: 160,
+    height: 140,
+    backgroundColor: '#F1F5F9',
     justifyContent: 'center',
     alignItems: 'center',
     position: 'relative',
   },
+  thumbnailImage: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
+  thumbnailPlaceholder: {
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#E2E8F0',
+  },
+  playOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.2)',
+  },
   playButton: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: THEME.primary,
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 4,
   },
-  youtubeBadge: {
+  durationBadge: {
     position: 'absolute',
-    top: 12,
-    right: 12,
-    backgroundColor: '#FF0000',
-    paddingHorizontal: 10,
+    bottom: 8,
+    right: 8,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: 4,
   },
-  youtubeBadgeText: {
+  durationText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  sourceBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+  },
+  sourceBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
     fontWeight: '700',
   },
   videoInfo: {
-    padding: 16,
+    padding: 14,
   },
   videoTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: '600',
     color: THEME.textPrimary,
-    marginBottom: 6,
+    marginBottom: 4,
   },
   videoDescription: {
-    fontSize: 14,
+    fontSize: 13,
     color: THEME.textSecondary,
-    lineHeight: 20,
-    marginBottom: 12,
+    lineHeight: 18,
+    marginBottom: 10,
   },
-  videoMeta: {
+  videoAction: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  videoMetaText: {
+  videoActionText: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '500',
+    color: THEME.textMuted,
   },
   emptyTabContent: {
     alignItems: 'center',
