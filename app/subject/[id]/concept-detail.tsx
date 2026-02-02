@@ -9,21 +9,13 @@ import {
   ActivityIndicator,
   Dimensions,
   StatusBar,
-  Linking,
-  Animated,
   Platform,
-  Image,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import {
   ArrowLeft,
-  Brain,
-  Play,
   BookOpen,
-  ChevronRight,
   ChevronDown,
-  Clock,
-  Eye,
   Lightbulb,
   AlertTriangle,
   CheckCircle2,
@@ -32,15 +24,12 @@ import {
   FileText,
   Target,
   Layers,
-  ExternalLink,
-  Film,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { 
   difficultConceptsService, 
   DifficultConcept,
   ConceptExplanation,
-  ConceptVideo,
   ConceptKeyPoint,
 } from '@/lib/supabase';
 
@@ -90,98 +79,6 @@ const keyPointColors = {
   warning: { bg: '#FEE2E2', text: '#DC2626', icon: AlertTriangle },
   important: { bg: '#FEF3C7', text: '#D97706', icon: Star },
   example: { bg: '#D1FAE5', text: '#059669', icon: CheckCircle2 },
-};
-
-// Video Card Component - supports both YouTube and uploaded videos
-interface VideoCardProps {
-  video: ConceptVideo;
-  index: number;
-  subjectId: string;
-}
-
-const VideoCard = ({ video, index, subjectId }: VideoCardProps) => {
-  const isYouTube = video.video_type === 'youtube';
-  
-  const handlePress = async () => {
-    if (isYouTube) {
-      // Open YouTube links externally
-      try {
-        await Linking.openURL(video.video_url);
-      } catch (error) {
-        console.error('Error opening YouTube:', error);
-      }
-    } else {
-      // Navigate to video player screen for uploaded videos
-      router.push({
-        pathname: `/subject/[id]/video-player`,
-        params: {
-          id: subjectId,
-          videoUrl: video.video_url,
-          videoTitle: video.title,
-          videoDescription: video.description || '',
-        },
-      });
-    }
-  };
-
-  // Extract YouTube thumbnail if available
-  const getYouTubeThumbnail = (url: string) => {
-    const match = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\s]+)/);
-    if (match) {
-      return `https://img.youtube.com/vi/${match[1]}/mqdefault.jpg`;
-    }
-    return null;
-  };
-
-  const thumbnailUrl = isYouTube ? getYouTubeThumbnail(video.video_url) : null;
-
-  return (
-    <TouchableOpacity style={styles.videoCard} onPress={handlePress} activeOpacity={0.7}>
-      {/* Thumbnail or Icon */}
-      <View style={[styles.videoThumbnail, !isYouTube && { backgroundColor: THEME.slate }]}>
-        {thumbnailUrl ? (
-          <Image source={{ uri: thumbnailUrl }} style={styles.thumbnailImage} />
-        ) : (
-          <View style={styles.thumbnailPlaceholder}>
-            <Film size={32} color={isYouTube ? '#94A3B8' : THEME.primaryLight} />
-          </View>
-        )}
-        
-        {/* Play overlay */}
-        <View style={styles.playOverlay}>
-          <View style={[styles.playButton, { backgroundColor: isYouTube ? '#FF0000' : THEME.primary }]}>
-            <Play size={18} color="#FFFFFF" fill="#FFFFFF" />
-          </View>
-        </View>
-        
-        {/* Source badge */}
-        <View style={[styles.sourceBadge, { backgroundColor: isYouTube ? '#FF0000' : THEME.primary }]}>
-          <Text style={styles.sourceBadgeText}>{isYouTube ? 'YouTube' : 'Video'}</Text>
-        </View>
-      </View>
-      
-      {/* Info */}
-      <View style={styles.videoInfo}>
-        <Text style={styles.videoTitle} numberOfLines={2}>{video.title}</Text>
-        {video.description && (
-          <Text style={styles.videoDescription} numberOfLines={1}>{video.description}</Text>
-        )}
-        <View style={styles.videoAction}>
-          {isYouTube ? (
-            <>
-              <ExternalLink size={14} color={THEME.textSecondary} />
-              <Text style={styles.videoActionText}>Open in YouTube</Text>
-            </>
-          ) : (
-            <>
-              <Play size={14} color={THEME.primary} />
-              <Text style={[styles.videoActionText, { color: THEME.primary }]}>Play Video</Text>
-            </>
-          )}
-        </View>
-      </View>
-    </TouchableOpacity>
-  );
 };
 
 // Explanation Section Component
@@ -245,7 +142,6 @@ export default function ConceptDetailScreen() {
   const { id, conceptId } = useLocalSearchParams<{ id: string; conceptId: string }>();
   const [loading, setLoading] = useState(true);
   const [concept, setConcept] = useState<DifficultConcept | null>(null);
-  const [activeTab, setActiveTab] = useState<'explanation' | 'videos'>('explanation');
 
   const subjectSlug = id as string;
   const theme = subjectThemes[subjectSlug] || subjectThemes['core-mathematics'];
@@ -295,7 +191,6 @@ export default function ConceptDetailScreen() {
   }
 
   const difficulty = difficultyColors[concept.difficulty_level] || difficultyColors.medium;
-  const hasVideos = (concept.videos?.length || 0) > 0;
   const hasExplanations = (concept.explanations?.length || 0) > 0;
   const hasKeyPoints = (concept.key_points?.length || 0) > 0;
 
@@ -321,16 +216,16 @@ export default function ConceptDetailScreen() {
 
             {/* Meta info */}
             <View style={styles.metaRow}>
-              {concept.topic_area && (
+              {concept.topic_title && (
                 <View style={styles.metaItem}>
                   <Layers size={14} color="rgba(255,255,255,0.9)" />
-                  <Text style={styles.metaItemText}>{concept.topic_area}</Text>
+                  <Text style={styles.metaItemText}>{concept.topic_title}</Text>
                 </View>
               )}
-              {concept.year_level && (
+              {concept.year_name && (
                 <View style={styles.metaItem}>
                   <Target size={14} color="rgba(255,255,255,0.9)" />
-                  <Text style={styles.metaItemText}>{concept.year_level}</Text>
+                  <Text style={styles.metaItemText}>{concept.year_name}</Text>
                 </View>
               )}
             </View>
@@ -354,45 +249,8 @@ export default function ConceptDetailScreen() {
             </View>
           )}
 
-          {/* Tabs */}
-          {(hasVideos || hasExplanations) && (
-            <View style={styles.tabsContainer}>
-              <TouchableOpacity
-                style={[
-                  styles.tab,
-                  activeTab === 'explanation' && [styles.tabActive, { borderColor: theme.primary }],
-                ]}
-                onPress={() => setActiveTab('explanation')}
-              >
-                <FileText size={18} color={activeTab === 'explanation' ? theme.primary : THEME.textSecondary} />
-                <Text style={[
-                  styles.tabText,
-                  activeTab === 'explanation' && { color: theme.primary, fontWeight: '700' },
-                ]}>
-                  Written Guide
-                </Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity
-                style={[
-                  styles.tab,
-                  activeTab === 'videos' && [styles.tabActive, { borderColor: theme.primary }],
-                ]}
-                onPress={() => setActiveTab('videos')}
-              >
-                <Film size={18} color={activeTab === 'videos' ? theme.primary : THEME.textSecondary} />
-                <Text style={[
-                  styles.tabText,
-                  activeTab === 'videos' && { color: theme.primary, fontWeight: '700' },
-                ]}>
-                  Videos ({concept.videos?.length || 0})
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {/* Explanations Tab Content */}
-          {activeTab === 'explanation' && hasExplanations && (
+          {/* Explanations Content */}
+          {hasExplanations && (
             <View style={styles.explanationsContainer}>
               {concept.explanations?.map((explanation, index) => (
                 <ExplanationSection
@@ -406,37 +264,12 @@ export default function ConceptDetailScreen() {
           )}
 
           {/* No explanations message */}
-          {activeTab === 'explanation' && !hasExplanations && (
+          {!hasExplanations && (
             <View style={styles.emptyTabContent}>
               <FileText size={40} color={THEME.textSecondary} />
-              <Text style={styles.emptyTabTitle}>No Written Guide Yet</Text>
+              <Text style={styles.emptyTabTitle}>No Explanation Yet</Text>
               <Text style={styles.emptyTabText}>
                 A detailed explanation for this concept will be added soon.
-              </Text>
-            </View>
-          )}
-
-          {/* Videos Tab Content */}
-          {activeTab === 'videos' && hasVideos && (
-            <View style={styles.videosContainer}>
-              {concept.videos?.map((video, index) => (
-                <VideoCard 
-                  key={video.id} 
-                  video={video} 
-                  index={index}
-                  subjectId={subjectSlug}
-                />
-              ))}
-            </View>
-          )}
-
-          {/* No videos message */}
-          {activeTab === 'videos' && !hasVideos && (
-            <View style={styles.emptyTabContent}>
-              <Film size={40} color={THEME.textSecondary} />
-              <Text style={styles.emptyTabTitle}>No Videos Yet</Text>
-              <Text style={styles.emptyTabText}>
-                Video tutorials for this concept will be added soon.
               </Text>
             </View>
           )}
@@ -612,6 +445,17 @@ const styles = StyleSheet.create({
     color: THEME.textSecondary,
     fontWeight: '600',
   },
+  sectionHeaderBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 12,
+    paddingHorizontal: 4,
+  },
+  sectionHeaderText: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
   explanationsContainer: {
     backgroundColor: THEME.white,
     borderRadius: 16,
@@ -661,113 +505,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: THEME.textSecondary,
     lineHeight: 24,
-  },
-  videosContainer: {
-    gap: 12,
-  },
-  videoCard: {
-    backgroundColor: THEME.white,
-    borderRadius: 16,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  videoThumbnail: {
-    height: 140,
-    backgroundColor: '#F1F5F9',
-    justifyContent: 'center',
-    alignItems: 'center',
-    position: 'relative',
-  },
-  thumbnailImage: {
-    width: '100%',
-    height: '100%',
-    resizeMode: 'cover',
-  },
-  thumbnailPlaceholder: {
-    width: '100%',
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#E2E8F0',
-  },
-  playOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.2)',
-  },
-  playButton: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: THEME.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  durationBadge: {
-    position: 'absolute',
-    bottom: 8,
-    right: 8,
-    backgroundColor: 'rgba(0,0,0,0.75)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 4,
-  },
-  durationText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  sourceBadge: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 4,
-  },
-  sourceBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  videoInfo: {
-    padding: 14,
-  },
-  videoTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: THEME.textPrimary,
-    marginBottom: 4,
-  },
-  videoDescription: {
-    fontSize: 13,
-    color: THEME.textSecondary,
-    lineHeight: 18,
-    marginBottom: 10,
-  },
-  videoAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  videoActionText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: THEME.textMuted,
   },
   emptyTabContent: {
     alignItems: 'center',

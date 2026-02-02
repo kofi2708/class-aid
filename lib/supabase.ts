@@ -1643,341 +1643,6 @@ export const scheduleService = {
   }
 };
 
-// ============ Past Questions Database Types ============
-
-export interface PastQuestionTopic {
-  id: string;
-  title: string;
-  icon: string;
-  questions_count: number;
-  years_available: string[];
-  subject_slug: string;
-  question_type: 'objective' | 'essay' | 'practical';
-  created_at?: string;
-  updated_at?: string;
-}
-
-export interface PastQuestion {
-  id: string;
-  topic_id: string;
-  year: string;
-  question_number: string;
-  question_text: string;
-  options?: string[];
-  solution_steps: string[];
-  final_answer: string;
-  explanation: string;
-  video_url?: string;
-  video_duration?: string;
-  difficulty: 'Easy' | 'Medium' | 'Hard';
-  marks: number;
-  created_at?: string;
-  updated_at?: string;
-}
-
-// ============ Past Questions Service ============
-
-export const pastQuestionsService = {
-  // -------- Topics --------
-  
-  // Get all topics
-  async getAllTopics(): Promise<PastQuestionTopic[]> {
-    const { data, error } = await supabase
-      .from('past_question_topics')
-      .select('*')
-      .order('title', { ascending: true });
-
-    if (error) {
-      console.error('Error fetching topics:', error);
-      return [];
-    }
-    return data || [];
-  },
-
-  // Get topics by subject slug
-  async getTopicsBySubject(subjectSlug: string): Promise<PastQuestionTopic[]> {
-    const { data, error } = await supabase
-      .from('past_question_topics')
-      .select('*')
-      .eq('subject_slug', subjectSlug)
-      .order('title', { ascending: true });
-
-    if (error) {
-      console.error('Error fetching topics for subject:', error);
-      return [];
-    }
-    return data || [];
-  },
-
-  // Get single topic by ID
-  async getTopicById(topicId: string): Promise<PastQuestionTopic | null> {
-    const { data, error } = await supabase
-      .from('past_question_topics')
-      .select('*')
-      .eq('id', topicId)
-      .single();
-
-    if (error) {
-      console.error('Error fetching topic:', error);
-      return null;
-    }
-    return data;
-  },
-
-  // Create a new topic
-  async createTopic(topic: Omit<PastQuestionTopic, 'created_at' | 'updated_at'>): Promise<PastQuestionTopic | null> {
-    const { data, error } = await supabase
-      .from('past_question_topics')
-      .insert({
-        id: topic.id,
-        title: topic.title,
-        icon: topic.icon,
-        questions_count: topic.questions_count,
-        years_available: topic.years_available,
-        subject_slug: topic.subject_slug,
-      })
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Error creating topic:', error);
-      throw error;
-    }
-    return data;
-  },
-
-  // Update a topic
-  async updateTopic(topicId: string, updates: Partial<PastQuestionTopic>): Promise<PastQuestionTopic | null> {
-    const { data, error } = await supabase
-      .from('past_question_topics')
-      .update({
-        ...updates,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', topicId)
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Error updating topic:', error);
-      throw error;
-    }
-    return data;
-  },
-
-  // Delete a topic (and its questions)
-  async deleteTopic(topicId: string): Promise<void> {
-    // First delete all questions for this topic
-    await supabase
-      .from('past_questions')
-      .delete()
-      .eq('topic_id', topicId);
-
-    // Then delete the topic
-    const { error } = await supabase
-      .from('past_question_topics')
-      .delete()
-      .eq('id', topicId);
-
-    if (error) {
-      console.error('Error deleting topic:', error);
-      throw error;
-    }
-  },
-
-  // -------- Questions --------
-
-  // Get all questions
-  async getAllQuestions(): Promise<PastQuestion[]> {
-    const { data, error } = await supabase
-      .from('past_questions')
-      .select('*')
-      .order('year', { ascending: false })
-      .order('question_number', { ascending: true });
-
-    if (error) {
-      console.error('Error fetching questions:', error);
-      return [];
-    }
-    return data || [];
-  },
-
-  // Get questions by topic ID
-  async getQuestionsByTopic(topicId: string): Promise<PastQuestion[]> {
-    const { data, error } = await supabase
-      .from('past_questions')
-      .select('*')
-      .eq('topic_id', topicId)
-      .order('year', { ascending: false })
-      .order('question_number', { ascending: true });
-
-    if (error) {
-      console.error('Error fetching questions for topic:', error);
-      return [];
-    }
-    return data || [];
-  },
-
-  // Get single question by ID
-  async getQuestionById(questionId: string): Promise<PastQuestion | null> {
-    const { data, error } = await supabase
-      .from('past_questions')
-      .select('*')
-      .eq('id', questionId)
-      .single();
-
-    if (error) {
-      console.error('Error fetching question:', error);
-      return null;
-    }
-    return data;
-  },
-
-  // Create a new question
-  async createQuestion(question: Omit<PastQuestion, 'created_at' | 'updated_at'>): Promise<PastQuestion | null> {
-    const { data, error } = await supabase
-      .from('past_questions')
-      .insert({
-        id: question.id,
-        topic_id: question.topic_id,
-        year: question.year,
-        question_number: question.question_number,
-        question_text: question.question_text,
-        options: question.options,
-        solution_steps: question.solution_steps,
-        final_answer: question.final_answer,
-        explanation: question.explanation,
-        video_url: question.video_url,
-        video_duration: question.video_duration,
-        difficulty: question.difficulty,
-        marks: question.marks,
-      })
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Error creating question:', error);
-      throw error;
-    }
-
-    // Update topic question count
-    await this.incrementTopicQuestionCount(question.topic_id);
-
-    return data;
-  },
-
-  // Update a question
-  async updateQuestion(questionId: string, updates: Partial<PastQuestion>): Promise<PastQuestion | null> {
-    // Get old question to check if topic changed
-    const oldQuestion = await this.getQuestionById(questionId);
-    
-    const { data, error } = await supabase
-      .from('past_questions')
-      .update({
-        ...updates,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', questionId)
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Error updating question:', error);
-      throw error;
-    }
-
-    // If topic changed, update counts for both topics
-    if (updates.topic_id && oldQuestion && updates.topic_id !== oldQuestion.topic_id) {
-      await this.decrementTopicQuestionCount(oldQuestion.topic_id);
-      await this.incrementTopicQuestionCount(updates.topic_id);
-    }
-
-    return data;
-  },
-
-  // Delete a question
-  async deleteQuestion(questionId: string): Promise<void> {
-    // Get question to find topic
-    const question = await this.getQuestionById(questionId);
-    
-    const { error } = await supabase
-      .from('past_questions')
-      .delete()
-      .eq('id', questionId);
-
-    if (error) {
-      console.error('Error deleting question:', error);
-      throw error;
-    }
-
-    // Update topic question count
-    if (question) {
-      await this.decrementTopicQuestionCount(question.topic_id);
-    }
-  },
-
-  // -------- Helper Methods --------
-
-  async incrementTopicQuestionCount(topicId: string): Promise<void> {
-    const topic = await this.getTopicById(topicId);
-    if (topic) {
-      await this.updateTopic(topicId, { questions_count: topic.questions_count + 1 });
-    }
-  },
-
-  async decrementTopicQuestionCount(topicId: string): Promise<void> {
-    const topic = await this.getTopicById(topicId);
-    if (topic) {
-      await this.updateTopic(topicId, { questions_count: Math.max(0, topic.questions_count - 1) });
-    }
-  },
-
-  // Search questions
-  async searchQuestions(query: string): Promise<PastQuestion[]> {
-    const { data, error } = await supabase
-      .from('past_questions')
-      .select('*')
-      .or(`question_text.ilike.%${query}%,question_number.ilike.%${query}%,final_answer.ilike.%${query}%`)
-      .order('year', { ascending: false });
-
-    if (error) {
-      console.error('Error searching questions:', error);
-      return [];
-    }
-    return data || [];
-  },
-
-  // Get questions by year
-  async getQuestionsByYear(year: string): Promise<PastQuestion[]> {
-    const { data, error } = await supabase
-      .from('past_questions')
-      .select('*')
-      .eq('year', year)
-      .order('question_number', { ascending: true });
-
-    if (error) {
-      console.error('Error fetching questions by year:', error);
-      return [];
-    }
-    return data || [];
-  },
-
-  // Get questions by difficulty
-  async getQuestionsByDifficulty(difficulty: 'Easy' | 'Medium' | 'Hard'): Promise<PastQuestion[]> {
-    const { data, error } = await supabase
-      .from('past_questions')
-      .select('*')
-      .eq('difficulty', difficulty)
-      .order('year', { ascending: false });
-
-    if (error) {
-      console.error('Error fetching questions by difficulty:', error);
-      return [];
-    }
-    return data || [];
-  },
-};
-
 // ==================== DIFFICULT CONCEPTS TYPES ====================
 
 export interface DifficultConcept {
@@ -2550,6 +2215,596 @@ export const difficultConceptsService = {
   async deleteKeyPoint(id: string): Promise<void> {
     const { error } = await supabase
       .from('concept_key_points')
+      .delete()
+      .eq('id', id);
+
+    if (error) throw error;
+  },
+};
+
+// ==================== PAST QUESTIONS TYPES ====================
+
+export interface PastQuestion {
+  id: string;
+  subject_slug: string;
+  topic_id?: string;
+  question_type: 'objective' | 'essay';
+  question_text: string;
+  question_number?: number;
+  exam_year?: number;
+  marks?: number;
+  difficulty_level?: 'easy' | 'medium' | 'hard';
+  display_order: number;
+  is_published: boolean;
+  view_count: number;
+  created_at: string;
+  updated_at: string;
+  // Joined data
+  topic_title?: string;
+  term_name?: string;
+  year_name?: string;
+  options?: QuestionOption[];
+  answers?: QuestionAnswer[];
+  videos?: QuestionVideo[];
+}
+
+export interface QuestionOption {
+  id: string;
+  question_id: string;
+  option_letter: 'A' | 'B' | 'C' | 'D' | 'E';
+  option_text: string;
+  is_correct: boolean;
+  display_order: number;
+  created_at: string;
+}
+
+export interface QuestionAnswer {
+  id: string;
+  question_id: string;
+  answer_text: string;
+  explanation?: string;
+  steps?: string;
+  display_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QuestionVideo {
+  id: string;
+  question_id: string;
+  title: string;
+  description?: string;
+  video_url: string;
+  thumbnail_url?: string;
+  duration_seconds?: number;
+  display_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TopicWithQuestions {
+  topic: SyllabusTopic;
+  term_name: string;
+  year_name: string;
+  objective_count: number;
+  essay_count: number;
+  total_count: number;
+}
+
+// ==================== PAST QUESTIONS SERVICE ====================
+
+export const pastQuestionsService = {
+  // Get all questions for a subject grouped by topic
+  async getQuestionsByTopic(subjectSlug: string): Promise<TopicWithQuestions[]> {
+    // First get the syllabus structure
+    const syllabus = await syllabusService.getSyllabusForSubject(subjectSlug);
+    
+    // Get question counts per topic
+    const { data: questions, error } = await supabase
+      .from('past_questions')
+      .select('topic_id, question_type')
+      .eq('subject_slug', subjectSlug)
+      .eq('is_published', true);
+
+    if (error) {
+      console.error('Error fetching questions:', error);
+      return [];
+    }
+
+    // Count questions per topic
+    const topicCounts: Record<string, { objective: number; essay: number }> = {};
+    (questions || []).forEach(q => {
+      if (q.topic_id) {
+        if (!topicCounts[q.topic_id]) {
+          topicCounts[q.topic_id] = { objective: 0, essay: 0 };
+        }
+        if (q.question_type === 'objective') {
+          topicCounts[q.topic_id].objective++;
+        } else {
+          topicCounts[q.topic_id].essay++;
+        }
+      }
+    });
+
+    // Build result
+    const result: TopicWithQuestions[] = [];
+    syllabus.forEach(year => {
+      year.terms.forEach(term => {
+        term.topics.forEach(topic => {
+          const counts = topicCounts[topic.id] || { objective: 0, essay: 0 };
+          if (counts.objective > 0 || counts.essay > 0) {
+            result.push({
+              topic,
+              term_name: term.name,
+              year_name: year.name,
+              objective_count: counts.objective,
+              essay_count: counts.essay,
+              total_count: counts.objective + counts.essay,
+            });
+          }
+        });
+      });
+    });
+
+    return result;
+  },
+
+  // Get questions for a specific topic
+  async getQuestionsForTopic(
+    topicId: string, 
+    questionType?: 'objective' | 'essay'
+  ): Promise<PastQuestion[]> {
+    let query = supabase
+      .from('past_questions')
+      .select(`
+        *,
+        options:past_question_options(*),
+        answers:past_question_answers(*),
+        videos:past_question_videos(*)
+      `)
+      .eq('topic_id', topicId)
+      .eq('is_published', true)
+      .order('exam_year', { ascending: false })
+      .order('display_order', { ascending: true });
+
+    if (questionType) {
+      query = query.eq('question_type', questionType);
+    }
+
+    const { data, error } = await query;
+
+    if (error) {
+      console.error('Error fetching topic questions:', error);
+      return [];
+    }
+
+    return (data || []).map(q => ({
+      ...q,
+      options: (q.options || []).sort((a: QuestionOption, b: QuestionOption) => a.display_order - b.display_order),
+      answers: (q.answers || []).sort((a: QuestionAnswer, b: QuestionAnswer) => a.display_order - b.display_order),
+      videos: (q.videos || []).sort((a: QuestionVideo, b: QuestionVideo) => a.display_order - b.display_order),
+    }));
+  },
+
+  // Get a single question by ID with all details
+  async getQuestionById(id: string): Promise<PastQuestion | null> {
+    const { data, error } = await supabase
+      .from('past_questions')
+      .select(`
+        *,
+        options:past_question_options(*),
+        answers:past_question_answers(*),
+        videos:past_question_videos(*)
+      `)
+      .eq('id', id)
+      .single();
+
+    if (error) {
+      console.error('Error fetching question:', error);
+      return null;
+    }
+
+    return {
+      ...data,
+      options: (data.options || []).sort((a: QuestionOption, b: QuestionOption) => a.display_order - b.display_order),
+      answers: (data.answers || []).sort((a: QuestionAnswer, b: QuestionAnswer) => a.display_order - b.display_order),
+      videos: (data.videos || []).sort((a: QuestionVideo, b: QuestionVideo) => a.display_order - b.display_order),
+    };
+  },
+
+  // Get all questions for admin (includes unpublished)
+  async getAllQuestionsForAdmin(subjectSlug: string): Promise<PastQuestion[]> {
+    const { data, error } = await supabase
+      .from('past_questions')
+      .select(`
+        *,
+        options:past_question_options(id),
+        answers:past_question_answers(id),
+        videos:past_question_videos(id)
+      `)
+      .eq('subject_slug', subjectSlug)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('Error fetching admin questions:', error);
+      return [];
+    }
+
+    // Get topic info
+    const topicIds = [...new Set((data || []).map(q => q.topic_id).filter(Boolean))];
+    let topicMap: Record<string, { title: string; term_name: string; year_name: string }> = {};
+    
+    if (topicIds.length > 0) {
+      const { data: topics } = await supabase
+        .from('syllabus_topics')
+        .select(`
+          id,
+          title,
+          term:syllabus_terms(
+            name,
+            year:syllabus_years(name)
+          )
+        `)
+        .in('id', topicIds);
+
+      (topics || []).forEach((t: any) => {
+        topicMap[t.id] = {
+          title: t.title,
+          term_name: t.term?.name || '',
+          year_name: t.term?.year?.name || '',
+        };
+      });
+    }
+
+    return (data || []).map(q => ({
+      ...q,
+      topic_title: q.topic_id ? topicMap[q.topic_id]?.title : undefined,
+      term_name: q.topic_id ? topicMap[q.topic_id]?.term_name : undefined,
+      year_name: q.topic_id ? topicMap[q.topic_id]?.year_name : undefined,
+    }));
+  },
+
+  // Get question stats for a subject
+  async getQuestionStats(subjectSlug: string): Promise<{
+    total: number;
+    objective: number;
+    essay: number;
+    topicsWithQuestions: number;
+  }> {
+    const { data, error } = await supabase
+      .from('past_questions')
+      .select('id, topic_id, question_type')
+      .eq('subject_slug', subjectSlug)
+      .eq('is_published', true);
+
+    if (error) {
+      console.error('Error fetching stats:', error);
+      return { total: 0, objective: 0, essay: 0, topicsWithQuestions: 0 };
+    }
+
+    const questions = data || [];
+    const topicIds = new Set(questions.map(q => q.topic_id).filter(Boolean));
+
+    return {
+      total: questions.length,
+      objective: questions.filter(q => q.question_type === 'objective').length,
+      essay: questions.filter(q => q.question_type === 'essay').length,
+      topicsWithQuestions: topicIds.size,
+    };
+  },
+
+  // Create a new question
+  async createQuestion(question: {
+    subject_slug: string;
+    topic_id?: string;
+    question_type: 'objective' | 'essay';
+    question_text: string;
+    question_number?: number;
+    exam_year?: number;
+    marks?: number;
+    difficulty_level?: 'easy' | 'medium' | 'hard';
+    is_published?: boolean;
+  }): Promise<PastQuestion> {
+    // Get max display order
+    const { data: existing } = await supabase
+      .from('past_questions')
+      .select('display_order')
+      .eq('subject_slug', question.subject_slug)
+      .order('display_order', { ascending: false })
+      .limit(1);
+
+    const display_order = (existing?.[0]?.display_order || 0) + 1;
+
+    const { data, error } = await supabase
+      .from('past_questions')
+      .insert({ ...question, display_order })
+      .select();
+
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error('Failed to create question');
+    return data[0];
+  },
+
+  // Update a question
+  async updateQuestion(id: string, updates: Partial<PastQuestion>): Promise<PastQuestion> {
+    const { data, error } = await supabase
+      .from('past_questions')
+      .update(updates)
+      .eq('id', id)
+      .select();
+
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error('Failed to update question');
+    return data[0];
+  },
+
+  // Delete a question
+  async deleteQuestion(id: string): Promise<void> {
+    const { error } = await supabase
+      .from('past_questions')
+      .delete()
+      .eq('id', id);
+
+    if (error) throw error;
+  },
+
+  // Toggle publish status
+  async togglePublish(id: string, isPublished: boolean): Promise<void> {
+    const { error } = await supabase
+      .from('past_questions')
+      .update({ is_published: isPublished })
+      .eq('id', id);
+
+    if (error) throw error;
+  },
+
+  // Increment view count
+  async incrementViewCount(questionId: string): Promise<void> {
+    const { data: question } = await supabase
+      .from('past_questions')
+      .select('view_count')
+      .eq('id', questionId)
+      .single();
+    
+    if (question) {
+      await supabase
+        .from('past_questions')
+        .update({ view_count: (question.view_count || 0) + 1 })
+        .eq('id', questionId);
+    }
+  },
+
+  // ==================== OPTIONS CRUD ====================
+
+  async createOption(option: {
+    question_id: string;
+    option_letter: 'A' | 'B' | 'C' | 'D' | 'E';
+    option_text: string;
+    is_correct?: boolean;
+  }): Promise<QuestionOption> {
+    const { data: existing } = await supabase
+      .from('past_question_options')
+      .select('display_order')
+      .eq('question_id', option.question_id)
+      .order('display_order', { ascending: false })
+      .limit(1);
+
+    const display_order = (existing?.[0]?.display_order || 0) + 1;
+
+    const { data, error } = await supabase
+      .from('past_question_options')
+      .insert({ ...option, display_order })
+      .select();
+
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error('Failed to create option');
+    return data[0];
+  },
+
+  async updateOption(id: string, updates: Partial<QuestionOption>): Promise<QuestionOption> {
+    const { data, error } = await supabase
+      .from('past_question_options')
+      .update(updates)
+      .eq('id', id)
+      .select();
+
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error('Failed to update option');
+    return data[0];
+  },
+
+  async deleteOption(id: string): Promise<void> {
+    const { error } = await supabase
+      .from('past_question_options')
+      .delete()
+      .eq('id', id);
+
+    if (error) throw error;
+  },
+
+  // ==================== ANSWERS CRUD ====================
+
+  async createAnswer(answer: {
+    question_id: string;
+    answer_text: string;
+    explanation?: string;
+    steps?: string;
+  }): Promise<QuestionAnswer> {
+    const { data: existing } = await supabase
+      .from('past_question_answers')
+      .select('display_order')
+      .eq('question_id', answer.question_id)
+      .order('display_order', { ascending: false })
+      .limit(1);
+
+    const display_order = (existing?.[0]?.display_order || 0) + 1;
+
+    const { data, error } = await supabase
+      .from('past_question_answers')
+      .insert({ ...answer, display_order })
+      .select();
+
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error('Failed to create answer');
+    return data[0];
+  },
+
+  async updateAnswer(id: string, updates: Partial<QuestionAnswer>): Promise<QuestionAnswer> {
+    const { data, error } = await supabase
+      .from('past_question_answers')
+      .update(updates)
+      .eq('id', id)
+      .select();
+
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error('Failed to update answer');
+    return data[0];
+  },
+
+  async deleteAnswer(id: string): Promise<void> {
+    const { error } = await supabase
+      .from('past_question_answers')
+      .delete()
+      .eq('id', id);
+
+    if (error) throw error;
+  },
+
+  // ==================== VIDEOS CRUD ====================
+
+  async uploadVideo(
+    questionId: string,
+    fileUri: string
+  ): Promise<string> {
+    console.log('Starting video upload for question:', questionId);
+    console.log('File URI:', fileUri);
+    
+    // Extract file extension from URI or default to mp4
+    const uriParts = fileUri.split('.');
+    let fileExt = uriParts.length > 1 ? uriParts.pop()?.toLowerCase() : 'mp4';
+    
+    // Normalize extension - MOV and mp4 are both acceptable
+    if (fileExt === 'mov') {
+      // Keep MOV but set proper content type
+      fileExt = 'mov';
+    }
+    
+    const fileName = `${questionId}/${Date.now()}.${fileExt}`;
+    console.log('Uploading as:', fileName);
+
+    // Fetch the file
+    const response = await fetch(fileUri);
+    if (!response.ok) {
+      throw new Error(`Failed to fetch video file: ${response.status}`);
+    }
+    
+    const blob = await response.blob();
+    console.log('Blob size:', blob.size, 'bytes');
+    
+    if (blob.size === 0) {
+      throw new Error('Video file is empty');
+    }
+
+    // Determine proper content type
+    let contentType = 'video/mp4';
+    if (fileExt === 'mov') {
+      contentType = 'video/quicktime';
+    } else if (fileExt === 'webm') {
+      contentType = 'video/webm';
+    }
+
+    const { data: uploadData, error: uploadError } = await supabase.storage
+      .from('question-videos')
+      .upload(fileName, blob, {
+        contentType,
+        upsert: true, // Overwrite if exists
+      });
+
+    if (uploadError) {
+      console.error('Upload error:', uploadError);
+      throw uploadError;
+    }
+    
+    console.log('Upload successful:', uploadData);
+
+    // Get public URL
+    const { data: { publicUrl } } = supabase.storage
+      .from('question-videos')
+      .getPublicUrl(fileName);
+
+    console.log('Public URL:', publicUrl);
+    
+    // Verify the file is accessible
+    try {
+      const verifyResponse = await fetch(publicUrl, { method: 'HEAD' });
+      console.log('Verify response status:', verifyResponse.status);
+      if (!verifyResponse.ok) {
+        console.warn('Video may not be publicly accessible');
+      }
+    } catch (e) {
+      console.warn('Could not verify video URL:', e);
+    }
+
+    return publicUrl;
+  },
+
+  async createVideo(video: {
+    question_id: string;
+    title: string;
+    description?: string | null;
+    video_url: string;
+    thumbnail_url?: string | null;
+    display_order?: number;
+  }): Promise<QuestionVideo> {
+    const { data: existing } = await supabase
+      .from('past_question_videos')
+      .select('display_order')
+      .eq('question_id', video.question_id)
+      .order('display_order', { ascending: false })
+      .limit(1);
+
+    const display_order = video.display_order || (existing?.[0]?.display_order || 0) + 1;
+
+    const { data, error } = await supabase
+      .from('past_question_videos')
+      .insert({ ...video, display_order })
+      .select();
+
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error('Failed to create video');
+    return data[0];
+  },
+
+  async updateVideo(id: string, updates: Partial<QuestionVideo>): Promise<QuestionVideo> {
+    const { data, error } = await supabase
+      .from('past_question_videos')
+      .update(updates)
+      .eq('id', id)
+      .select();
+
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error('Failed to update video');
+    return data[0];
+  },
+
+  async deleteVideo(id: string): Promise<void> {
+    // Get video URL to delete from storage
+    const { data: video } = await supabase
+      .from('past_question_videos')
+      .select('video_url')
+      .eq('id', id)
+      .single();
+
+    if (video?.video_url) {
+      // Extract path from URL
+      const urlParts = video.video_url.split('/question-videos/');
+      if (urlParts.length > 1) {
+        await supabase.storage.from('question-videos').remove([urlParts[1]]);
+      }
+    }
+
+    const { error } = await supabase
+      .from('past_question_videos')
       .delete()
       .eq('id', id);
 

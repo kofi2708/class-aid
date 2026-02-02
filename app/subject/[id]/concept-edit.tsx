@@ -19,7 +19,7 @@ import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowLeft,
   Save,
-  Brain,
+  Puzzle,
   Plus,
   X,
   Trash2,
@@ -31,7 +31,7 @@ import {
   CheckCircle2,
   Youtube,
   BookOpen,
-  Sparkles,
+  FolderOpen,
   ChevronDown,
   Link2,
   Search,
@@ -513,7 +513,7 @@ export default function ConceptEditScreen() {
           <ArrowLeft size={24} color="#FFFFFF" />
         </TouchableOpacity>
         <View style={styles.headerTitleWrap}>
-          <Brain size={20} color="#FFFFFF" />
+          <Puzzle size={20} color="#FFFFFF" />
           <Text style={styles.headerTitle}>
             {isCreating ? 'Add Concept' : 'Edit Concept'}
           </Text>
@@ -569,7 +569,7 @@ export default function ConceptEditScreen() {
                     styles.typeIconWrap,
                     conceptMode === 'general' && { backgroundColor: '#FEF3C7' },
                   ]}>
-                    <Sparkles size={20} color={conceptMode === 'general' ? '#D97706' : '#94A3B8'} />
+                    <FolderOpen size={20} color={conceptMode === 'general' ? '#D97706' : '#94A3B8'} />
                   </View>
                   <Text style={[
                     styles.typeLabel,

@@ -17,24 +17,18 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   ArrowLeft,
-  Brain,
+  Puzzle,
   BookOpen,
-  Video,
   FileText,
   ChevronRight,
   ChevronDown,
-  Sparkles,
+  FolderOpen,
   Target,
   Lightbulb,
   AlertTriangle,
   GraduationCap,
   Settings,
-  Play,
-  Eye,
   Zap,
-  Star,
-  TrendingUp,
-  Clock,
   Layers,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -45,7 +39,6 @@ import {
   TopicWithConcepts,
   GeneralConceptCategory,
   SyllabusYear,
-  SyllabusTerm,
   SyllabusTopic,
 } from '@/lib/supabase';
 
@@ -97,14 +90,13 @@ export default function DifficultConceptsScreen() {
   const [syllabusYears, setSyllabusYears] = useState<SyllabusYear[]>([]);
   const [selectedYear, setSelectedYear] = useState<string | null>(null);
   const [topicConcepts, setTopicConcepts] = useState<Map<string, DifficultConcept[]>>(new Map());
-  const [expandedTerms, setExpandedTerms] = useState<Set<string>>(new Set());
   
   // General concepts data
   const [generalCategories, setGeneralCategories] = useState<GeneralConceptCategory[]>([]);
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
   
   // Stats
-  const [stats, setStats] = useState({ totalConcepts: 0, totalVideos: 0, totalTopics: 0 });
+  const [stats, setStats] = useState({ totalConcepts: 0, totalTopics: 0 });
 
   const subjectSlug = id as string;
   const theme = subjectThemes[subjectSlug] || subjectThemes['core-mathematics'];
@@ -127,13 +119,9 @@ export default function DifficultConceptsScreen() {
       // Load concepts grouped by topic
       const conceptsByTopic = await difficultConceptsService.getConceptsByTopic(subjectSlug);
       const conceptsMap = new Map<string, DifficultConcept[]>();
-      let totalVids = 0;
       
       conceptsByTopic.forEach(group => {
         conceptsMap.set(group.topic_id, group.concepts);
-        group.concepts.forEach(c => {
-          totalVids += c.video_count || 0;
-        });
       });
       setTopicConcepts(conceptsMap);
 
@@ -156,7 +144,6 @@ export default function DifficultConceptsScreen() {
       
       setStats({
         totalConcepts,
-        totalVideos: totalVids,
         totalTopics: totalTopicsFromSyllabus,
       });
 
@@ -184,14 +171,13 @@ export default function DifficultConceptsScreen() {
     loadData();
   }, [loadData]);
 
-  const navigateToTopicConcepts = (topicId: string, topicTitle: string, termName: string) => {
+  const navigateToTopicConcepts = (topicId: string, topicTitle: string) => {
     router.push({
       pathname: '/subject/[id]/topic-concepts',
       params: { 
         id: subjectSlug, 
         topicId,
         topicTitle: encodeURIComponent(topicTitle),
-        termName: encodeURIComponent(termName),
       },
     });
   };
@@ -222,37 +208,17 @@ export default function DifficultConceptsScreen() {
     });
   };
 
-  const toggleTerm = (termId: string) => {
-    setExpandedTerms(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(termId)) {
-        newSet.delete(termId);
-      } else {
-        newSet.add(termId);
-      }
-      return newSet;
-    });
-  };
-
-  // Get terms for selected year
-  const getTermsForYear = (): SyllabusTerm[] => {
+  // Get all topics for selected year (flattened from all terms)
+  const getTopicsForYear = (): SyllabusTopic[] => {
     const year = syllabusYears.find(y => y.id === selectedYear);
     if (!year) return [];
-    return year.terms || [];
-  };
-
-  // Get total topics count for a term
-  const getTermTopicsCount = (term: SyllabusTerm): number => {
-    return (term.topics || []).length;
-  };
-
-  // Get total concepts count for a term
-  const getTermConceptsCount = (term: SyllabusTerm): number => {
-    let count = 0;
-    (term.topics || []).forEach(topic => {
-      count += (topicConcepts.get(topic.id) || []).length;
+    const allTopics: SyllabusTopic[] = [];
+    (year.terms || []).forEach(term => {
+      (term.topics || []).forEach(topic => {
+        allTopics.push(topic);
+      });
     });
-    return count;
+    return allTopics;
   };
 
   const getCategoryIcon = (category: string) => {
@@ -286,7 +252,7 @@ export default function DifficultConceptsScreen() {
     );
   }
 
-  const termsForYear = getTermsForYear();
+  const topicsForYear = getTopicsForYear();
 
   return (
     <SafeAreaView style={styles.container}>
@@ -333,7 +299,7 @@ export default function DifficultConceptsScreen() {
               end={{ x: 1, y: 1 }}
               style={styles.headerIconLarge}
             >
-              <Brain size={32} color="#FFFFFF" strokeWidth={1.8} />
+              <Puzzle size={32} color="#FFFFFF" strokeWidth={1.8} />
             </LinearGradient>
             <Text style={styles.subjectName}>{subjectName}</Text>
             <Text style={styles.headerSubtitle}>Master Challenging Topics</Text>
@@ -347,16 +313,6 @@ export default function DifficultConceptsScreen() {
                 <View>
                   <Text style={styles.statNumber}>{stats.totalConcepts}</Text>
                   <Text style={styles.statLabel}>Concepts</Text>
-                </View>
-              </View>
-              <View style={styles.statDivider} />
-              <View style={styles.statBox}>
-                <View style={styles.statIconBg}>
-                  <Video size={16} color={THEME.white} />
-                </View>
-                <View>
-                  <Text style={styles.statNumber}>{stats.totalVideos}</Text>
-                  <Text style={styles.statLabel}>Videos</Text>
                 </View>
               </View>
               <View style={styles.statDivider} />
@@ -390,7 +346,7 @@ export default function DifficultConceptsScreen() {
               style={[styles.tab, viewMode === 'general' && { backgroundColor: THEME.primary }]}
               onPress={() => setViewMode('general')}
             >
-              <Sparkles size={18} color={viewMode === 'general' ? '#FFFFFF' : THEME.primary} />
+              <FolderOpen size={18} color={viewMode === 'general' ? '#FFFFFF' : THEME.primary} />
               <Text style={[styles.tabText, viewMode === 'general' && styles.tabTextActive]}>
                 General Concepts
               </Text>
@@ -423,8 +379,8 @@ export default function DifficultConceptsScreen() {
               </View>
             )}
 
-            {/* Terms and Topics List */}
-            {termsForYear.length === 0 ? (
+            {/* Topics List */}
+            {topicsForYear.length === 0 ? (
               <View style={styles.emptyState}>
                 <BookOpen size={48} color="#94A3B8" />
                 <Text style={styles.emptyTitle}>No Topics Yet</Text>
@@ -433,83 +389,36 @@ export default function DifficultConceptsScreen() {
                 </Text>
               </View>
             ) : (
-              <View style={styles.termsList}>
-                {termsForYear.map((term) => {
-                  const isExpanded = expandedTerms.has(term.id);
-                  const topicsCount = getTermTopicsCount(term);
-                  const conceptsCount = getTermConceptsCount(term);
-                  const topics = term.topics || [];
+              <View style={styles.topicsList}>
+                {topicsForYear.map((topic, idx) => {
+                  const concepts = topicConcepts.get(topic.id) || [];
+                  const conceptCount = concepts.length;
 
                   return (
-                    <View key={term.id} style={styles.termCard}>
-                      {/* Term Header */}
-                      <TouchableOpacity
-                        style={styles.termHeader}
-                        onPress={() => toggleTerm(term.id)}
-                        activeOpacity={0.7}
-                      >
-                        <View style={styles.termHeaderLeft}>
-                          <View style={styles.termIconWrap}>
-                            <Layers size={18} color={THEME.primary} />
-                          </View>
-                          <View style={styles.termInfo}>
-                            <Text style={styles.termTitle}>{term.name}</Text>
-                            <Text style={styles.termMeta}>
-                              {topicsCount} topic{topicsCount !== 1 ? 's' : ''}
-                              {conceptsCount > 0 && ` • ${conceptsCount} concept${conceptsCount !== 1 ? 's' : ''}`}
-                            </Text>
-                          </View>
+                    <TouchableOpacity
+                      key={topic.id}
+                      style={[
+                        styles.topicCard,
+                        idx === topicsForYear.length - 1 && styles.topicCardLast,
+                      ]}
+                      onPress={() => navigateToTopicConcepts(topic.id, topic.title)}
+                      activeOpacity={0.7}
+                    >
+                      <View style={styles.topicRow}>
+                        <View style={styles.topicDot} />
+                        <Text style={styles.topicTitle} numberOfLines={2}>
+                          {topic.title}
+                        </Text>
+                        <View style={styles.topicRight}>
+                          {conceptCount > 0 && (
+                            <View style={styles.conceptCountBadge}>
+                              <Text style={styles.conceptCountText}>{conceptCount}</Text>
+                            </View>
+                          )}
+                          <ChevronRight size={18} color="#CBD5E1" />
                         </View>
-                        <ChevronDown
-                          size={22}
-                          color={THEME.primary}
-                          style={{ transform: [{ rotate: isExpanded ? '180deg' : '0deg' }] }}
-                        />
-                      </TouchableOpacity>
-
-                      {/* Topics under this term */}
-                      {isExpanded && topics.length > 0 && (
-                        <View style={styles.topicsList}>
-                          {topics.map((topic, idx) => {
-                            const concepts = topicConcepts.get(topic.id) || [];
-                            const conceptCount = concepts.length;
-
-                            return (
-                              <TouchableOpacity
-                                key={topic.id}
-                                style={[
-                                  styles.topicCard,
-                                  idx === topics.length - 1 && styles.topicCardLast,
-                                ]}
-                                onPress={() => navigateToTopicConcepts(topic.id, topic.title, term.name)}
-                                activeOpacity={0.7}
-                              >
-                                <View style={styles.topicRow}>
-                                  <View style={styles.topicDot} />
-                                  <Text style={styles.topicTitle} numberOfLines={2}>
-                                    {topic.title}
-                                  </Text>
-                                  <View style={styles.topicRight}>
-                                    {conceptCount > 0 && (
-                                      <View style={styles.conceptCountBadge}>
-                                        <Text style={styles.conceptCountText}>{conceptCount}</Text>
-                                      </View>
-                                    )}
-                                    <ChevronRight size={18} color="#CBD5E1" />
-                                  </View>
-                                </View>
-                              </TouchableOpacity>
-                            );
-                          })}
-                        </View>
-                      )}
-
-                      {isExpanded && topics.length === 0 && (
-                        <View style={styles.noTopicsHint}>
-                          <Text style={styles.noTopicsText}>No topics in this term yet</Text>
-                        </View>
-                      )}
-                    </View>
+                      </View>
+                    </TouchableOpacity>
                   );
                 })}
               </View>
@@ -520,7 +429,7 @@ export default function DifficultConceptsScreen() {
             {/* General Concepts Section */}
             {generalCategories.length === 0 ? (
               <View style={styles.emptyState}>
-                <Sparkles size={48} color="#94A3B8" />
+                <FolderOpen size={48} color="#94A3B8" />
                 <Text style={styles.emptyTitle}>No General Concepts</Text>
                 <Text style={styles.emptyText}>
                   Add concepts that apply across all topics
@@ -819,11 +728,8 @@ const styles = StyleSheet.create({
   yearPillTextActive: {
     color: '#FFFFFF',
   },
-  // Terms list
-  termsList: {
-    gap: 12,
-  },
-  termCard: {
+  // Topics list
+  topicsList: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
     overflow: 'hidden',
@@ -832,44 +738,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 6,
     elevation: 2,
-  },
-  termHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 16,
-  },
-  termHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  termIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: THEME.primaryBg,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  termInfo: {
-    flex: 1,
-  },
-  termTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  termMeta: {
-    fontSize: 13,
-    color: '#64748B',
-    marginTop: 2,
-  },
-  // Topics list (inside term)
-  topicsList: {
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
   },
   topicCard: {
     borderBottomWidth: 1,
@@ -883,7 +751,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 14,
     paddingHorizontal: 16,
-    paddingLeft: 20,
   },
   topicDot: {
     width: 6,
@@ -915,17 +782,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: THEME.primary,
-  },
-  noTopicsHint: {
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  noTopicsText: {
-    fontSize: 13,
-    color: '#94A3B8',
-    fontStyle: 'italic',
   },
   // General concepts (keeping these for the general tab)
   conceptsList: {

@@ -17,14 +17,14 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   ArrowLeft,
-  Brain,
+  Puzzle,
   Play,
   BookOpen,
   ChevronRight,
   Lightbulb,
   Video,
   FileText,
-  Sparkles,
+  FolderOpen,
   Zap,
   Plus,
   Settings,
@@ -263,7 +263,7 @@ export default function TopicConceptsScreen() {
             {/* Inline Stats */}
             <View style={styles.statsInline}>
               <View style={styles.statChip}>
-                <Brain size={14} color={THEME.primaryLight} />
+                <Puzzle size={14} color={THEME.primaryLight} />
                 <Text style={styles.statChipText}>{totalConcepts} concept{totalConcepts !== 1 ? 's' : ''}</Text>
               </View>
               {totalVideos > 0 && (
@@ -297,7 +297,7 @@ export default function TopicConceptsScreen() {
             /* Concepts List Card */
             <View style={styles.conceptsCard}>
               <View style={styles.conceptsCardHeader}>
-                <Sparkles size={18} color={THEME.primary} />
+                <FolderOpen size={18} color={THEME.primary} />
                 <Text style={styles.conceptsCardTitle}>Concepts to Master</Text>
               </View>
               

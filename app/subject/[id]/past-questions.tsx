@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -7,86 +7,64 @@ import {
   SafeAreaView,
   TouchableOpacity,
   ActivityIndicator,
-  Animated,
+  RefreshControl,
   Dimensions,
   StatusBar,
+  Animated,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   ArrowLeft,
-  ChevronRight,
+  FileQuestion,
   BookOpen,
-  Lightbulb,
-  FileText,
+  ChevronRight,
   Layers,
   Settings,
-  GraduationCap,
-  Trophy,
-  Clock,
-  Star,
   CheckCircle,
-  List,
   PenTool,
-  FlaskConical,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { getTopicsForSubject, addDataChangeListener, loadFromDatabase, Topic, QuestionType } from '@/lib/pastQuestionsData';
+import {
+  supabase,
+  syllabusService,
+  SyllabusYear,
+  SyllabusTopic,
+} from '@/lib/supabase';
 
-const { width } = Dimensions.get('window');
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-// Subject color mapping with gradients
-const subjectThemes: Record<string, {
-  primary: string;
-  secondary: string;
-  accent: string;
-  light: string;
-  gradient: [string, string, string];
-}> = {
-  'elective-mathematics': {
-    primary: '#22592d',
-    secondary: '#2E7D32',
-    accent: '#4CAF50',
-    light: '#E8F5E9',
-    gradient: ['#22592d', '#2E7D32', '#388E3C'],
-  },
-  'integrated-science': {
-    primary: '#0D47A1',
-    secondary: '#1565C0',
-    accent: '#42A5F5',
-    light: '#E3F2FD',
-    gradient: ['#0D47A1', '#1565C0', '#1976D2'],
-  },
-  'core-mathematics': {
-    primary: '#E65100',
-    secondary: '#F57C00',
-    accent: '#FF9800',
-    light: '#FFF3E0',
-    gradient: ['#E65100', '#F57C00', '#FF9800'],
-  },
-  'elective-biology': {
-    primary: '#1B5E20',
-    secondary: '#2E7D32',
-    accent: '#66BB6A',
-    light: '#E8F5E9',
-    gradient: ['#1B5E20', '#2E7D32', '#43A047'],
-  },
-  'elective-chemistry': {
-    primary: '#6A1B9A',
-    secondary: '#8E24AA',
-    accent: '#AB47BC',
-    light: '#F3E5F5',
-    gradient: ['#6A1B9A', '#8E24AA', '#9C27B0'],
-  },
-  'elective-physics': {
-    primary: '#B71C1C',
-    secondary: '#D32F2F',
-    accent: '#EF5350',
-    light: '#FFEBEE',
-    gradient: ['#B71C1C', '#C62828', '#D32F2F'],
-  },
+// Theme colors
+const THEME = {
+  slate: '#1E293B',
+  slateMid: '#334155',
+  slateLight: '#475569',
+  primary: '#3B82F6',
+  primaryLight: '#60A5FA',
+  primaryBg: '#DBEAFE',
+  surface: '#F8FAFC',
+  white: '#FFFFFF',
+  textPrimary: '#0F172A',
+  textSecondary: '#64748B',
+  border: '#E2E8F0',
+  success: '#10B981',
+  successBg: '#D1FAE5',
+  warning: '#F59E0B',
+  danger: '#EF4444',
 };
 
-// Subject names
+// Subject themes
+const subjectThemes: Record<string, { primary: string; light: string; gradient: [string, string, string] }> = {
+  'elective-mathematics': { primary: '#22592d', light: '#E8F5E9', gradient: ['#22592d', '#2E7D32', '#388E3C'] },
+  'integrated-science': { primary: '#0D47A1', light: '#E3F2FD', gradient: ['#0D47A1', '#1565C0', '#1976D2'] },
+  'core-mathematics': { primary: '#E65100', light: '#FFF3E0', gradient: ['#E65100', '#F57C00', '#FF9800'] },
+  'elective-biology': { primary: '#1B5E20', light: '#E8F5E9', gradient: ['#1B5E20', '#2E7D32', '#43A047'] },
+  'elective-chemistry': { primary: '#6A1B9A', light: '#F3E5F5', gradient: ['#6A1B9A', '#8E24AA', '#9C27B0'] },
+  'elective-physics': { primary: '#B71C1C', light: '#FFEBEE', gradient: ['#B71C1C', '#C62828', '#D32F2F'] },
+  'english-language': { primary: '#1565C0', light: '#E3F2FD', gradient: ['#1565C0', '#1976D2', '#2196F3'] },
+  'social-studies': { primary: '#5D4037', light: '#EFEBE9', gradient: ['#5D4037', '#6D4C41', '#795548'] },
+};
+
 const subjectNames: Record<string, string> = {
   'elective-mathematics': 'Elective Mathematics',
   'integrated-science': 'Integrated Science',
@@ -94,374 +72,599 @@ const subjectNames: Record<string, string> = {
   'elective-biology': 'Elective Biology',
   'elective-chemistry': 'Elective Chemistry',
   'elective-physics': 'Elective Physics',
-};
-
-// Question Type Card Component
-interface QuestionTypeCardProps {
-  type: QuestionType;
-  title: string;
-  description: string;
-  questionsCount: number;
-  topicsCount: number;
-  icon: React.ReactNode;
-  gradient: [string, string];
-  onPress: () => void;
-  index: number;
-}
-
-const QuestionTypeCard = ({ type, title, description, questionsCount, topicsCount, icon, gradient, onPress, index }: QuestionTypeCardProps) => {
-  const scaleAnim = useRef(new Animated.Value(1)).current;
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(40)).current;
-
-  useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 600,
-        delay: index * 150,
-        useNativeDriver: true,
-      }),
-      Animated.spring(slideAnim, {
-        toValue: 0,
-        delay: index * 150,
-        useNativeDriver: true,
-        tension: 40,
-        friction: 8,
-      }),
-    ]).start();
-  }, []);
-
-  const handlePressIn = () => {
-    Animated.spring(scaleAnim, {
-      toValue: 0.96,
-      useNativeDriver: true,
-      tension: 100,
-      friction: 10,
-    }).start();
-  };
-
-  const handlePressOut = () => {
-    Animated.spring(scaleAnim, {
-      toValue: 1,
-      friction: 3,
-      tension: 40,
-      useNativeDriver: true,
-    }).start();
-  };
-
-  return (
-    <Animated.View
-      style={[
-        styles.typeCardWrapper,
-        {
-          opacity: fadeAnim,
-          transform: [{ scale: scaleAnim }, { translateY: slideAnim }],
-        },
-      ]}
-    >
-      <TouchableOpacity
-        activeOpacity={1}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        onPress={onPress}
-      >
-        <LinearGradient
-          colors={gradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.typeCard}
-        >
-          <View style={styles.typeCardHeader}>
-            <View style={styles.typeIconContainer}>
-              {icon}
-            </View>
-            <View style={styles.typeArrowContainer}>
-              <ChevronRight size={24} color="rgba(255,255,255,0.9)" strokeWidth={2.5} />
-            </View>
-          </View>
-
-          <View style={styles.typeCardBody}>
-            <Text style={styles.typeTitle}>{title}</Text>
-            <Text style={styles.typeDescription}>{description}</Text>
-          </View>
-
-          <View style={styles.typeCardFooter}>
-            <View style={styles.typeStatItem}>
-              <FileText size={14} color="rgba(255,255,255,0.8)" />
-              <Text style={styles.typeStatText}>{questionsCount} Questions</Text>
-            </View>
-            <View style={styles.typeStatDivider} />
-            <View style={styles.typeStatItem}>
-              <Layers size={14} color="rgba(255,255,255,0.8)" />
-              <Text style={styles.typeStatText}>{topicsCount} Topics</Text>
-            </View>
-          </View>
-        </LinearGradient>
-      </TouchableOpacity>
-    </Animated.View>
-  );
+  'english-language': 'English Language',
+  'social-studies': 'Social Studies',
 };
 
 export default function PastQuestionsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [loading, setLoading] = useState(true);
-  const [topics, setTopics] = useState<Topic[]>([]);
-  const headerAnim = useRef(new Animated.Value(0)).current;
+  const [refreshing, setRefreshing] = useState(false);
+  
+  // Syllabus data
+  const [syllabusYears, setSyllabusYears] = useState<SyllabusYear[]>([]);
+  const [selectedYear, setSelectedYear] = useState<string | null>(null);
+  
+  // Question counts per topic
+  const [topicQuestionCounts, setTopicQuestionCounts] = useState<Map<string, { objective: number; essay: number }>>(new Map());
+  
+  // Stats
+  const [stats, setStats] = useState({ total: 0, objective: 0, essay: 0, topics: 0 });
 
   const subjectSlug = id as string;
-  const theme = subjectThemes[subjectSlug] || subjectThemes['elective-mathematics'];
+  const theme = subjectThemes[subjectSlug] || subjectThemes['core-mathematics'];
   const subjectName = subjectNames[subjectSlug] || 'Subject';
 
-  // Check if subject has practicals (elective science subjects)
-  const hasPracticals = ['elective-physics', 'elective-chemistry', 'elective-biology'].includes(subjectSlug);
+  // Animations
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(30)).current;
 
-  useEffect(() => {
-    Animated.timing(headerAnim, {
-      toValue: 1,
-      duration: 800,
-      useNativeDriver: true,
-    }).start();
-  }, []);
+  const loadData = useCallback(async () => {
+    try {
+      // Load syllabus structure (years -> terms -> topics)
+      const years = await syllabusService.getSyllabusForSubject(subjectSlug);
+      setSyllabusYears(years);
+      
+      if (years.length > 0 && !selectedYear) {
+        setSelectedYear(years[0].id);
+      }
 
-  useEffect(() => {
-    const loadTopics = () => {
-      console.log('Loading topics for subject:', subjectSlug);
-      const loadedTopics = getTopicsForSubject(subjectSlug);
-      console.log('Topics found:', loadedTopics.length, loadedTopics);
-      setTopics(loadedTopics);
+      // Get question counts per topic
+      const { data: questions, error } = await supabase
+        .from('past_questions')
+        .select('topic_id, question_type')
+        .eq('subject_slug', subjectSlug)
+        .eq('is_published', true);
+
+      if (!error && questions) {
+        const counts = new Map<string, { objective: number; essay: number }>();
+        let totalObjective = 0;
+        let totalEssay = 0;
+
+        questions.forEach(q => {
+          if (q.topic_id) {
+            if (!counts.has(q.topic_id)) {
+              counts.set(q.topic_id, { objective: 0, essay: 0 });
+            }
+            const current = counts.get(q.topic_id)!;
+            if (q.question_type === 'objective') {
+              current.objective++;
+              totalObjective++;
+            } else {
+              current.essay++;
+              totalEssay++;
+            }
+          }
+        });
+
+        setTopicQuestionCounts(counts);
+
+        // Count total topics from syllabus
+        let totalTopics = 0;
+        years.forEach(year => {
+          (year.terms || []).forEach(term => {
+            totalTopics += (term.topics || []).length;
+          });
+        });
+
+        setStats({
+          total: totalObjective + totalEssay,
+          objective: totalObjective,
+          essay: totalEssay,
+          topics: totalTopics,
+        });
+      }
+
+      // Animate in
+      Animated.parallel([
+        Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }),
+        Animated.timing(slideAnim, { toValue: 0, duration: 400, useNativeDriver: true }),
+      ]).start();
+    } catch (error) {
+      console.error('Error loading data:', error);
+    } finally {
       setLoading(false);
-    };
+      setRefreshing(false);
+    }
+  }, [subjectSlug, selectedYear]);
 
-    loadFromDatabase().then((result) => {
-      console.log('Database load result for topics:', result);
-      loadTopics();
-    }).catch((err) => {
-      console.error('Database load error:', err);
-      loadTopics();
-    });
-
-    const unsubscribe = addDataChangeListener(() => {
-      loadTopics();
-    });
-
-    return () => unsubscribe();
+  useEffect(() => {
+    loadData();
   }, [subjectSlug]);
 
-  const handleTypePress = (questionType: QuestionType) => {
-    router.push(`/subject/${subjectSlug}/past-questions/type/${questionType}` as any);
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    loadData();
   };
 
-  const totalQuestions = topics.reduce((acc, topic) => acc + topic.questionsCount, 0);
+  const navigateToTopicQuestions = (topic: SyllabusTopic) => {
+    router.push({
+      pathname: '/subject/[id]/topic-questions',
+      params: {
+        id: subjectSlug,
+        topicId: topic.id,
+        topicTitle: topic.title,
+      },
+    });
+  };
 
-  // Get counts for each section
-  const objectiveTopics = topics.filter(t => t.questionType === 'objective');
-  const essayTopics = topics.filter(t => t.questionType === 'essay');
-  const practicalTopics = topics.filter(t => t.questionType === 'practical');
+  const navigateToAdmin = () => {
+    router.push({
+      pathname: '/subject/[id]/questions-admin',
+      params: { id: subjectSlug },
+    });
+  };
 
-  const objectiveQuestionsCount = objectiveTopics.reduce((acc, t) => acc + t.questionsCount, 0);
-  const essayQuestionsCount = essayTopics.reduce((acc, t) => acc + t.questionsCount, 0);
-  const practicalQuestionsCount = practicalTopics.reduce((acc, t) => acc + t.questionsCount, 0);
+  // Get all topics for selected year (flattened from all terms)
+  const getTopicsForYear = (): SyllabusTopic[] => {
+    const year = syllabusYears.find(y => y.id === selectedYear);
+    if (!year) return [];
+    // Flatten all topics from all terms
+    const allTopics: SyllabusTopic[] = [];
+    (year.terms || []).forEach(term => {
+      (term.topics || []).forEach(topic => {
+        allTopics.push(topic);
+      });
+    });
+    return allTopics;
+  };
+
+  // Get question counts for a topic
+  const getTopicCounts = (topicId: string) => {
+    return topicQuestionCounts.get(topicId) || { objective: 0, essay: 0 };
+  };
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" />
-        <LinearGradient colors={theme.gradient} style={styles.loadingGradient}>
-          <View style={styles.loadingContainer}>
-            <View style={styles.loadingIconContainer}>
-              <ActivityIndicator size="large" color="#FFFFFF" />
-            </View>
-            <Text style={styles.loadingText}>Loading Past Questions...</Text>
-            <Text style={styles.loadingSubtext}>Preparing your study materials</Text>
-          </View>
-        </LinearGradient>
+      <SafeAreaView style={styles.loadingScreen}>
+        <StatusBar barStyle="dark-content" />
+        <ActivityIndicator size="large" color={theme.primary} />
+        <Text style={styles.loadingText}>Loading questions...</Text>
       </SafeAreaView>
     );
   }
 
+  const topicsForYear = getTopicsForYear();
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" />
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false} bounces={true}>
-        <LinearGradient colors={theme.gradient} style={styles.heroGradient}>
-          <View style={styles.navBar}>
-            <TouchableOpacity style={styles.navButton} onPress={() => router.back()} activeOpacity={0.7}>
+
+      <ScrollView
+        style={styles.scrollView}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={theme.primary}
+          />
+        }
+      >
+        {/* Header */}
+        <LinearGradient
+          colors={[THEME.slate, THEME.slateMid, THEME.slateLight]}
+          style={styles.header}
+        >
+          {/* Decorative patterns */}
+          <View style={styles.headerPatterns}>
+            <View style={styles.patternCircle1} />
+            <View style={styles.patternCircle2} />
+          </View>
+
+          <View style={styles.headerNav}>
+            <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
               <ArrowLeft size={22} color="#FFFFFF" strokeWidth={2} />
             </TouchableOpacity>
-            <Text style={styles.navTitle}>Past Questions</Text>
-            <TouchableOpacity style={styles.navButton} onPress={() => router.push('/admin/subjects-management' as any)} activeOpacity={0.7}>
-              <Settings size={22} color="#FFFFFF" />
+            <Text style={styles.headerNavTitle}>Past Questions</Text>
+            <TouchableOpacity style={styles.adminButton} onPress={navigateToAdmin}>
+              <Settings size={20} color="#FFFFFF" strokeWidth={2} />
             </TouchableOpacity>
           </View>
 
-          <Animated.View style={[styles.heroContent, { opacity: headerAnim, transform: [{ translateY: headerAnim.interpolate({ inputRange: [0, 1], outputRange: [20, 0] }) }] }]}>
-            <View style={styles.heroIconWrapper}>
-              <View style={styles.heroIcon}>
-                <GraduationCap size={32} color={theme.primary} strokeWidth={1.5} />
+          <View style={styles.headerContent}>
+            <LinearGradient
+              colors={[THEME.primary, THEME.primaryLight]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.headerIconLarge}
+            >
+              <FileQuestion size={32} color="#FFFFFF" strokeWidth={1.8} />
+            </LinearGradient>
+            <Text style={styles.subjectName}>{subjectName}</Text>
+            <Text style={styles.headerSubtitle}>Practice with Past Exam Questions</Text>
+
+            {/* Stats Row */}
+            <View style={styles.statsRow}>
+              <View style={styles.statBox}>
+                <View style={styles.statIconBg}>
+                  <FileQuestion size={16} color={THEME.white} />
+                </View>
+                <View>
+                  <Text style={styles.statNumber}>{stats.total}</Text>
+                  <Text style={styles.statLabel}>Questions</Text>
+                </View>
               </View>
-              <View style={[styles.heroIconBadge, { backgroundColor: theme.accent }]}>
-                <Star size={12} color="#FFFFFF" fill="#FFFFFF" />
+              <View style={styles.statDivider} />
+              <View style={styles.statBox}>
+                <View style={styles.statIconBg}>
+                  <Layers size={16} color={THEME.white} />
+                </View>
+                <View>
+                  <Text style={styles.statNumber}>{stats.topics}</Text>
+                  <Text style={styles.statLabel}>Topics</Text>
+                </View>
               </View>
             </View>
-
-            <Text style={styles.heroTitle}>{subjectName}</Text>
-            <Text style={styles.heroSubtitle}>WASSCE Past Questions & Solutions</Text>
-
-            <View style={styles.statsContainer}>
-              <View style={styles.statCard}>
-                <View style={[styles.statIconBg, { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
-                  <Layers size={18} color="#FFFFFF" />
-                </View>
-                <Text style={styles.statValue}>{topics.length}</Text>
-                <Text style={styles.statLabel}>Topics</Text>
-              </View>
-
-              <View style={[styles.statCard, styles.statCardMiddle]}>
-                <View style={[styles.statIconBg, { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
-                  <FileText size={18} color="#FFFFFF" />
-                </View>
-                <Text style={styles.statValue}>{totalQuestions}</Text>
-                <Text style={styles.statLabel}>Questions</Text>
-              </View>
-
-              <View style={styles.statCard}>
-                <View style={[styles.statIconBg, { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
-                  <Trophy size={18} color="#FFFFFF" />
-                </View>
-                <Text style={styles.statValue}>6</Text>
-                <Text style={styles.statLabel}>Years</Text>
-              </View>
-            </View>
-          </Animated.View>
+          </View>
         </LinearGradient>
 
-        <View style={styles.contentArea}>
-          <View style={styles.tipCard}>
-            <LinearGradient colors={[theme.light, '#FFFFFF']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.tipCardGradient}>
-              <View style={[styles.tipIconContainer, { backgroundColor: theme.primary }]}>
-                <Lightbulb size={18} color="#FFFFFF" />
-              </View>
-              <View style={styles.tipContent}>
-                <Text style={styles.tipTitle}>Choose a Question Type</Text>
-                <Text style={styles.tipText}>Select from objective, essay, or practical questions to start practicing.</Text>
-              </View>
-            </LinearGradient>
-          </View>
-
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Question Types</Text>
-            <View style={[styles.sectionBadge, { backgroundColor: theme.light }]}>
-              <Text style={[styles.sectionBadgeText, { color: theme.primary }]}>{hasPracticals ? 3 : 2}</Text>
+        {/* Content */}
+        <View style={styles.contentContainer}>
+          {/* Year Selector */}
+          {syllabusYears.length > 0 && (
+            <View style={styles.yearSelector}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {syllabusYears.map(year => (
+                  <TouchableOpacity
+                    key={year.id}
+                    style={[
+                      styles.yearPill,
+                      selectedYear === year.id && { backgroundColor: THEME.primary },
+                    ]}
+                    onPress={() => setSelectedYear(year.id)}
+                  >
+                    <Text style={[
+                      styles.yearPillText,
+                      selectedYear === year.id && styles.yearPillTextActive,
+                    ]}>
+                      {year.name}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
             </View>
-          </View>
+          )}
 
-          <View style={styles.typeCardsContainer}>
-            {/* Objective Questions Card */}
-            <QuestionTypeCard
-              type="objective"
-              title="Objective Questions"
-              description="Multiple choice questions to test your understanding. Quick to complete and great for revision."
-              questionsCount={objectiveQuestionsCount}
-              topicsCount={objectiveTopics.length}
-              icon={<List size={28} color="#FFFFFF" strokeWidth={2} />}
-              gradient={['#3B82F6', '#1D4ED8']}
-              onPress={() => handleTypePress('objective')}
-              index={0}
-            />
+          {/* Topics List */}
+          <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
+            {topicsForYear.length === 0 ? (
+              <View style={styles.emptyState}>
+                <BookOpen size={48} color="#94A3B8" />
+                <Text style={styles.emptyTitle}>No Topics Yet</Text>
+                <Text style={styles.emptyText}>
+                  Add syllabus topics first to organize questions
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.topicsList}>
+                {topicsForYear.map((topic, idx) => {
+                  const counts = getTopicCounts(topic.id);
+                  const totalQuestions = counts.objective + counts.essay;
 
-            {/* Essay Questions Card */}
-            <QuestionTypeCard
-              type="essay"
-              title="Essay Questions"
-              description="Structured and free-response questions. Practice writing detailed solutions step by step."
-              questionsCount={essayQuestionsCount}
-              topicsCount={essayTopics.length}
-              icon={<PenTool size={28} color="#FFFFFF" strokeWidth={2} />}
-              gradient={['#8B5CF6', '#6D28D9']}
-              onPress={() => handleTypePress('essay')}
-              index={1}
-            />
-
-            {/* Practical Questions Card - Only for science subjects */}
-            {hasPracticals && (
-              <QuestionTypeCard
-                type="practical"
-                title="Practical Questions"
-                description="Laboratory and experiment-based questions. Learn practical skills and scientific methods."
-                questionsCount={practicalQuestionsCount}
-                topicsCount={practicalTopics.length}
-                icon={<FlaskConical size={28} color="#FFFFFF" strokeWidth={2} />}
-                gradient={['#10B981', '#059669']}
-                onPress={() => handleTypePress('practical')}
-                index={2}
-              />
+                  return (
+                    <TouchableOpacity
+                      key={topic.id}
+                      style={[
+                        styles.topicCard,
+                        idx === topicsForYear.length - 1 && styles.topicCardLast,
+                      ]}
+                      onPress={() => navigateToTopicQuestions(topic)}
+                      activeOpacity={0.7}
+                    >
+                      <View style={styles.topicRow}>
+                        <View style={[styles.topicDot, { backgroundColor: theme.primary }]} />
+                        <View style={styles.topicContent}>
+                          <Text style={styles.topicTitle} numberOfLines={2}>
+                            {topic.title}
+                          </Text>
+                          {totalQuestions > 0 && (
+                            <View style={styles.questionBadges}>
+                              {counts.objective > 0 && (
+                                <View style={[styles.questionBadge, { backgroundColor: THEME.successBg }]}>
+                                  <CheckCircle size={10} color={THEME.success} />
+                                  <Text style={[styles.questionBadgeText, { color: THEME.success }]}>
+                                    {counts.objective} Obj
+                                  </Text>
+                                </View>
+                              )}
+                              {counts.essay > 0 && (
+                                <View style={[styles.questionBadge, { backgroundColor: THEME.primaryBg }]}>
+                                  <PenTool size={10} color={THEME.primary} />
+                                  <Text style={[styles.questionBadgeText, { color: THEME.primary }]}>
+                                    {counts.essay} Essay
+                                  </Text>
+                                </View>
+                              )}
+                            </View>
+                          )}
+                        </View>
+                        <View style={styles.topicRight}>
+                          {totalQuestions > 0 && (
+                            <View style={[styles.countBadge, { backgroundColor: theme.light }]}>
+                              <Text style={[styles.countBadgeText, { color: theme.primary }]}>
+                                {totalQuestions}
+                              </Text>
+                            </View>
+                          )}
+                          <ChevronRight size={18} color="#CBD5E1" />
+                        </View>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             )}
-          </View>
-
-          <View style={styles.footer}>
-            <View style={styles.footerDivider} />
-            <View style={styles.footerContent}>
-              <CheckCircle size={16} color="#9CA3AF" />
-              <Text style={styles.footerText}>Official WAEC Past Questions (2018-2023)</Text>
-            </View>
-          </View>
+          </Animated.View>
         </View>
+
+        <View style={{ height: 40 }} />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  scrollView: { flex: 1 },
-  loadingGradient: { flex: 1 },
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  loadingIconContainer: { width: 80, height: 80, borderRadius: 40, backgroundColor: 'rgba(255,255,255,0.2)', justifyContent: 'center', alignItems: 'center', marginBottom: 24 },
-  loadingText: { fontSize: 20, fontWeight: '700', color: '#FFFFFF', marginBottom: 8 },
-  loadingSubtext: { fontSize: 14, color: 'rgba(255,255,255,0.8)' },
-  heroGradient: { paddingTop: 8, paddingBottom: 32 },
-  navBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12 },
-  navButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.15)', justifyContent: 'center', alignItems: 'center' },
-  navTitle: { fontSize: 17, fontWeight: '600', color: '#FFFFFF' },
-  heroContent: { alignItems: 'center', paddingHorizontal: 24, paddingTop: 8 },
-  heroIconWrapper: { position: 'relative', marginBottom: 16 },
-  heroIcon: { width: 72, height: 72, borderRadius: 24, backgroundColor: '#FFFFFF', justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 16, elevation: 8 },
-  heroIconBadge: { position: 'absolute', top: -4, right: -4, width: 24, height: 24, borderRadius: 12, justifyContent: 'center', alignItems: 'center', borderWidth: 3, borderColor: '#FFFFFF' },
-  heroTitle: { fontSize: 26, fontWeight: '800', color: '#FFFFFF', textAlign: 'center', marginBottom: 6, letterSpacing: -0.5 },
-  heroSubtitle: { fontSize: 15, color: 'rgba(255,255,255,0.9)', marginBottom: 24, fontWeight: '500' },
-  statsContainer: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 20, padding: 4 },
-  statCard: { alignItems: 'center', paddingVertical: 16, paddingHorizontal: 24 },
-  statCardMiddle: { borderLeftWidth: 1, borderRightWidth: 1, borderColor: 'rgba(255,255,255,0.15)' },
-  statIconBg: { width: 36, height: 36, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
-  statValue: { fontSize: 24, fontWeight: '800', color: '#FFFFFF' },
-  statLabel: { fontSize: 12, color: 'rgba(255,255,255,0.8)', marginTop: 2, fontWeight: '500' },
-  contentArea: { backgroundColor: '#F8FAFC', borderTopLeftRadius: 32, borderTopRightRadius: 32, marginTop: -24, paddingTop: 24, paddingHorizontal: 20, minHeight: 400 },
-  tipCard: { marginBottom: 24, borderRadius: 20, overflow: 'hidden', shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.08, shadowRadius: 12, elevation: 4 },
-  tipCardGradient: { flexDirection: 'row', padding: 16, alignItems: 'center' },
-  tipIconContainer: { width: 44, height: 44, borderRadius: 14, justifyContent: 'center', alignItems: 'center', marginRight: 14 },
-  tipContent: { flex: 1 },
-  tipTitle: { fontSize: 15, fontWeight: '700', color: '#1F2937', marginBottom: 4 },
-  tipText: { fontSize: 13, color: '#6B7280', lineHeight: 18 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
-  sectionTitle: { fontSize: 20, fontWeight: '700', color: '#1F2937' },
-  sectionBadge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10 },
-  sectionBadgeText: { fontSize: 14, fontWeight: '700' },
-  typeCardsContainer: { gap: 16, marginBottom: 24 },
-  typeCardWrapper: { marginBottom: 4 },
-  typeCard: { borderRadius: 24, padding: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 16, elevation: 8 },
-  typeCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 },
-  typeIconContainer: { width: 56, height: 56, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.2)', justifyContent: 'center', alignItems: 'center' },
-  typeArrowContainer: { width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.15)', justifyContent: 'center', alignItems: 'center' },
-  typeCardBody: { marginBottom: 16 },
-  typeTitle: { fontSize: 22, fontWeight: '800', color: '#FFFFFF', marginBottom: 8 },
-  typeDescription: { fontSize: 14, color: 'rgba(255,255,255,0.85)', lineHeight: 20 },
-  typeCardFooter: { flexDirection: 'row', alignItems: 'center', paddingTop: 16, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.15)' },
-  typeStatItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  typeStatText: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.9)' },
-  typeStatDivider: { width: 4, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.4)', marginHorizontal: 12 },
-  footer: { paddingVertical: 32, alignItems: 'center' },
-  footerDivider: { width: 60, height: 4, borderRadius: 2, backgroundColor: '#E5E7EB', marginBottom: 16 },
-  footerContent: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  footerText: { fontSize: 13, color: '#9CA3AF', fontWeight: '500' },
+  container: {
+    flex: 1,
+    backgroundColor: THEME.surface,
+  },
+  loadingScreen: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 12,
+    fontSize: 14,
+    color: THEME.textSecondary,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  header: {
+    paddingTop: 12,
+    paddingBottom: 30,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  headerPatterns: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  patternCircle1: {
+    position: 'absolute',
+    width: 200,
+    height: 200,
+    borderRadius: 100,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    top: -50,
+    right: -50,
+  },
+  patternCircle2: {
+    position: 'absolute',
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    backgroundColor: 'rgba(255,255,255,0.02)',
+    bottom: -30,
+    left: -30,
+  },
+  headerNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    marginBottom: 20,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  headerNavTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.9)',
+  },
+  adminButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  headerContent: {
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  headerIconLarge: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  subjectName: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginBottom: 4,
+    textAlign: 'center',
+  },
+  headerSubtitle: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.7)',
+    textAlign: 'center',
+  },
+  statsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 20,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+  },
+  statBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  statIconBg: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  statNumber: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  statLabel: {
+    fontSize: 11,
+    color: 'rgba(255,255,255,0.7)',
+    marginTop: 1,
+  },
+  statDivider: {
+    width: 1,
+    height: 30,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    marginHorizontal: 20,
+  },
+  contentContainer: {
+    flex: 1,
+    padding: 16,
+    marginTop: -12,
+  },
+  yearSelector: {
+    marginBottom: 16,
+  },
+  yearPill: {
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 20,
+    backgroundColor: THEME.white,
+    marginRight: 10,
+    borderWidth: 1,
+    borderColor: THEME.border,
+  },
+  yearPillText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: THEME.textSecondary,
+  },
+  yearPillTextActive: {
+    color: '#FFFFFF',
+  },
+  topicsList: {
+    backgroundColor: THEME.white,
+    borderRadius: 16,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  topicCard: {
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.border,
+  },
+  topicCardLast: {
+    borderBottomWidth: 0,
+  },
+  topicRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  topicDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginRight: 12,
+  },
+  topicContent: {
+    flex: 1,
+  },
+  topicTitle: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: THEME.textPrimary,
+    lineHeight: 20,
+  },
+  questionBadges: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 6,
+  },
+  questionBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  questionBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  topicRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  countBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  countBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  emptyState: {
+    alignItems: 'center',
+    padding: 40,
+    backgroundColor: THEME.white,
+    borderRadius: 16,
+    marginTop: 20,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: THEME.textPrimary,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  emptyText: {
+    fontSize: 14,
+    color: THEME.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
 });

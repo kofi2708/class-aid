@@ -20,7 +20,6 @@ import {
   ChevronRight,
   ChevronDown,
   GraduationCap,
-  Layers,
   BookOpen,
   Clock,
   Target,
@@ -28,7 +27,7 @@ import {
   RefreshCw,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { syllabusService, SyllabusYear, SyllabusTerm, SyllabusTopic } from '@/lib/supabase';
+import { syllabusService, SyllabusYear, SyllabusTopic } from '@/lib/supabase';
 
 const THEME = {
   primary: '#059669',
@@ -66,7 +65,6 @@ export default function SyllabusAdminScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [syllabus, setSyllabus] = useState<SyllabusYear[]>([]);
   const [expandedYears, setExpandedYears] = useState<Set<string>>(new Set());
-  const [expandedTerms, setExpandedTerms] = useState<Set<string>>(new Set());
 
   // Reload data when screen comes into focus
   useFocusEffect(
@@ -110,18 +108,6 @@ export default function SyllabusAdminScreen() {
     });
   };
 
-  const toggleTerm = (termId: string) => {
-    setExpandedTerms(prev => {
-      const next = new Set(prev);
-      if (next.has(termId)) {
-        next.delete(termId);
-      } else {
-        next.add(termId);
-      }
-      return next;
-    });
-  };
-
   // Navigation helpers
   const navigateToEdit = (
     editType: 'year' | 'term' | 'topic',
@@ -129,14 +115,14 @@ export default function SyllabusAdminScreen() {
     parentId?: string
   ) => {
     router.push({
-      pathname: `/subject/${subjectSlug}/syllabus-edit`,
+      pathname: `/subject/${subjectSlug}/syllabus-edit` as any,
       params: { editType, editId, parentId },
     });
   };
 
   const handleDelete = async (
     type: 'year' | 'term' | 'topic',
-    item: SyllabusYear | SyllabusTerm | SyllabusTopic
+    item: SyllabusYear | SyllabusTopic
   ) => {
     const doDelete = async () => {
       try {
@@ -172,11 +158,26 @@ export default function SyllabusAdminScreen() {
 
   // Stats
   const totalYears = syllabus.length;
-  const totalTerms = syllabus.reduce((acc, y) => acc + (y.terms?.length || 0), 0);
   const totalTopics = syllabus.reduce(
     (acc, y) => acc + (y.terms?.reduce((t, term) => t + (term.topics?.length || 0), 0) || 0),
     0
   );
+
+  // Helper to get all topics for a year (flattened from all terms)
+  const getTopicsForYear = (year: SyllabusYear): SyllabusTopic[] => {
+    const allTopics: SyllabusTopic[] = [];
+    (year.terms || []).forEach(term => {
+      (term.topics || []).forEach(topic => {
+        allTopics.push(topic);
+      });
+    });
+    return allTopics;
+  };
+
+  // Get the first term ID for a year (for adding topics)
+  const getFirstTermId = (year: SyllabusYear): string | undefined => {
+    return year.terms?.[0]?.id;
+  };
 
   if (loading && !refreshing) {
     return (
@@ -226,12 +227,6 @@ export default function SyllabusAdminScreen() {
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statItem}>
-            <Layers size={20} color={THEME.primary} />
-            <Text style={styles.statNumber}>{totalTerms}</Text>
-            <Text style={styles.statLabel}>Terms</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
             <BookOpen size={20} color={THEME.primary} />
             <Text style={styles.statNumber}>{totalTopics}</Text>
             <Text style={styles.statLabel}>Topics</Text>
@@ -244,7 +239,7 @@ export default function SyllabusAdminScreen() {
             <AlertCircle size={40} color={THEME.warning} />
             <Text style={styles.emptyTitle}>No Syllabus Data</Text>
             <Text style={styles.emptyText}>
-              Start by adding a year, then add terms and topics within each year.
+              Start by adding a year, then add topics within each year.
             </Text>
             <TouchableOpacity
               style={styles.emptyAddButton}
@@ -257,7 +252,10 @@ export default function SyllabusAdminScreen() {
         )}
 
         {/* Years List */}
-        {syllabus.map((year) => (
+        {syllabus.map((year) => {
+          const yearTopics = getTopicsForYear(year);
+          const firstTermId = getFirstTermId(year);
+          return (
           <View key={year.id} style={styles.yearCard}>
             {/* Year Header */}
             <TouchableOpacity
@@ -271,9 +269,7 @@ export default function SyllabusAdminScreen() {
               <View style={styles.yearInfo}>
                 <Text style={styles.yearName}>{year.name}</Text>
                 <Text style={styles.yearMeta}>
-                  {year.terms?.length || 0} terms • {
-                    (year.terms || []).reduce((acc, t) => acc + (t.topics?.length || 0), 0)
-                  } topics
+                  {yearTopics.length} topics
                 </Text>
               </View>
               <TouchableOpacity
@@ -295,114 +291,60 @@ export default function SyllabusAdminScreen() {
               )}
             </TouchableOpacity>
 
-            {/* Year Content (Terms) */}
+            {/* Year Content (Topics) */}
             {expandedYears.has(year.id) && (
               <View style={styles.yearContent}>
-                {(year.terms || []).map((term) => (
-                  <View key={term.id} style={styles.termCard}>
-                    {/* Term Header */}
-                    <TouchableOpacity
-                      style={styles.termHeader}
-                      onPress={() => toggleTerm(term.id)}
-                      activeOpacity={0.7}
-                    >
-                      <View style={styles.termIcon}>
-                        <Layers size={16} color={THEME.primary} />
-                      </View>
-                      <View style={styles.termInfo}>
-                        <Text style={styles.termName}>{term.name}</Text>
-                        {term.description && (
-                          <Text style={styles.termDescription} numberOfLines={1}>
-                            {term.description}
-                          </Text>
+                {yearTopics.map((topic, index) => (
+                  <TouchableOpacity
+                    key={topic.id}
+                    style={styles.topicItem}
+                    onPress={() => navigateToEdit('topic', topic.id)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.topicNumber}>
+                      <Text style={styles.topicNumberText}>{index + 1}</Text>
+                    </View>
+                    <View style={styles.topicInfo}>
+                      <Text style={styles.topicTitle}>{topic.title}</Text>
+                      {topic.description && (
+                        <Text style={styles.topicDescription} numberOfLines={1}>
+                          {topic.description}
+                        </Text>
+                      )}
+                      <View style={styles.topicMeta}>
+                        <Clock size={12} color={THEME.textSecondary} />
+                        <Text style={styles.topicDuration}>
+                          {topic.duration || '2 weeks'}
+                        </Text>
+                        {topic.objectives && topic.objectives.length > 0 && (
+                          <>
+                            <Target size={12} color={THEME.textSecondary} />
+                            <Text style={styles.topicObjectives}>
+                              {topic.objectives.length} objectives
+                            </Text>
+                          </>
                         )}
                       </View>
-                      <View style={styles.termTopicBadge}>
-                        <Text style={styles.termTopicCount}>{term.topics?.length || 0}</Text>
-                      </View>
-                      <TouchableOpacity
-                        style={styles.editBtnSmall}
-                        onPress={() => navigateToEdit('term', term.id, year.id)}
-                      >
-                        <Edit3 size={14} color={THEME.primary} />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.deleteBtnSmall}
-                        onPress={() => handleDelete('term', term)}
-                      >
-                        <Trash2 size={14} color={THEME.danger} />
-                      </TouchableOpacity>
-                      {expandedTerms.has(term.id) ? (
-                        <ChevronDown size={18} color={THEME.textSecondary} />
-                      ) : (
-                        <ChevronRight size={18} color={THEME.textSecondary} />
-                      )}
-                    </TouchableOpacity>
-
-                    {/* Term Content (Topics) */}
-                    {expandedTerms.has(term.id) && (
-                      <View style={styles.termContent}>
-                        {(term.topics || []).map((topic, index) => (
-                          <TouchableOpacity
-                            key={topic.id}
-                            style={styles.topicItem}
-                            onPress={() => navigateToEdit('topic', topic.id, term.id)}
-                            activeOpacity={0.7}
-                          >
-                            <View style={styles.topicNumber}>
-                              <Text style={styles.topicNumberText}>{index + 1}</Text>
-                            </View>
-                            <View style={styles.topicInfo}>
-                              <Text style={styles.topicTitle}>{topic.title}</Text>
-                              {topic.description && (
-                                <Text style={styles.topicDescription} numberOfLines={1}>
-                                  {topic.description}
-                                </Text>
-                              )}
-                              <View style={styles.topicMeta}>
-                                <Clock size={12} color={THEME.textSecondary} />
-                                <Text style={styles.topicDuration}>
-                                  {topic.duration || '2 weeks'}
-                                </Text>
-                                {topic.objectives && topic.objectives.length > 0 && (
-                                  <>
-                                    <Target size={12} color={THEME.textSecondary} />
-                                    <Text style={styles.topicObjectives}>
-                                      {topic.objectives.length} objectives
-                                    </Text>
-                                  </>
-                                )}
-                              </View>
-                            </View>
-                            <ChevronRight size={18} color={THEME.textSecondary} />
-                          </TouchableOpacity>
-                        ))}
-
-                        {/* Add Topic Button */}
-                        <TouchableOpacity
-                          style={styles.addButton}
-                          onPress={() => navigateToEdit('topic', undefined, term.id)}
-                        >
-                          <Plus size={16} color={THEME.primary} />
-                          <Text style={styles.addButtonText}>Add Topic</Text>
-                        </TouchableOpacity>
-                      </View>
-                    )}
-                  </View>
+                    </View>
+                    <ChevronRight size={18} color={THEME.textSecondary} />
+                  </TouchableOpacity>
                 ))}
 
-                {/* Add Term Button */}
-                <TouchableOpacity
-                  style={styles.addTermButton}
-                  onPress={() => navigateToEdit('term', undefined, year.id)}
-                >
-                  <Plus size={18} color={THEME.primary} />
-                  <Text style={styles.addTermButtonText}>Add Term</Text>
-                </TouchableOpacity>
+                {/* Add Topic Button */}
+                {firstTermId && (
+                  <TouchableOpacity
+                    style={styles.addButton}
+                    onPress={() => navigateToEdit('topic', undefined, firstTermId)}
+                  >
+                    <Plus size={16} color={THEME.primary} />
+                    <Text style={styles.addButtonText}>Add Topic</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             )}
           </View>
-        ))}
+          );
+        })}
 
         {/* Add Year Button */}
         {syllabus.length > 0 && (
@@ -611,54 +553,6 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingTop: 8,
   },
-  termCard: {
-    backgroundColor: THEME.surface,
-    borderRadius: 12,
-    marginBottom: 12,
-    overflow: 'hidden',
-  },
-  termHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    gap: 8,
-  },
-  termIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: THEME.white,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: THEME.border,
-  },
-  termInfo: {
-    flex: 1,
-  },
-  termName: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: THEME.textPrimary,
-  },
-  termDescription: {
-    fontSize: 12,
-    color: THEME.textSecondary,
-    marginTop: 2,
-  },
-  termTopicBadge: {
-    backgroundColor: THEME.white,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: THEME.border,
-  },
-  termTopicCount: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: THEME.textSecondary,
-  },
   editBtnSmall: {
     width: 32,
     height: 32,
@@ -676,10 +570,6 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.dangerBg,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  termContent: {
-    paddingHorizontal: 12,
-    paddingBottom: 12,
   },
   topicItem: {
     flexDirection: 'row',
@@ -746,23 +636,6 @@ const styles = StyleSheet.create({
   },
   addButtonText: {
     fontSize: 13,
-    fontWeight: '600',
-    color: THEME.primary,
-  },
-  addTermButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: THEME.primary,
-    borderRadius: 12,
-    paddingVertical: 14,
-    gap: 8,
-    marginTop: 4,
-  },
-  addTermButtonText: {
-    fontSize: 14,
     fontWeight: '600',
     color: THEME.primary,
   },

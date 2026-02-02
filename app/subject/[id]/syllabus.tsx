@@ -1448,14 +1448,22 @@ export default function SyllabusScreen() {
   // Calculate stats based on data source
   const displayYears = useDatabase ? dbSyllabus : syllabus;
   const totalYears = displayYears.length;
-  const totalTerms = useDatabase 
-    ? dbSyllabus.reduce((acc, year) => acc + (year.terms?.length || 0), 0)
-    : syllabus.reduce((acc, year) => acc + year.terms.length, 0);
   const totalTopics = useDatabase
     ? dbSyllabus.reduce((acc, year) => 
         acc + (year.terms?.reduce((termAcc, term) => termAcc + (term.topics?.length || 0), 0) || 0), 0)
     : syllabus.reduce((acc, year) => 
         acc + year.terms.reduce((termAcc, term) => termAcc + term.topics.length, 0), 0);
+
+  // Helper to get all topics for a year (flattened from all terms)
+  const getTopicsForYear = (year: SyllabusYear | Year): SyllabusTopic[] | Topic[] => {
+    const allTopics: (SyllabusTopic | Topic)[] = [];
+    (year.terms || []).forEach((term: any) => {
+      (term.topics || []).forEach((topic: any) => {
+        allTopics.push(topic);
+      });
+    });
+    return allTopics;
+  };
 
   if (loading) {
     return (
@@ -1541,16 +1549,6 @@ export default function SyllabusScreen() {
               <View style={styles.statDivider} />
               <View style={styles.statBox}>
                 <View style={styles.statIconBg}>
-                  <Layers size={16} color={THEME.white} />
-                </View>
-                <View>
-                  <Text style={styles.statNumber}>{totalTerms}</Text>
-                  <Text style={styles.statLabel}>Terms</Text>
-                </View>
-              </View>
-              <View style={styles.statDivider} />
-              <View style={styles.statBox}>
-                <View style={styles.statIconBg}>
                   <BookOpen size={16} color={THEME.white} />
                 </View>
                 <View>
@@ -1564,19 +1562,6 @@ export default function SyllabusScreen() {
 
         {/* Content */}
         <View style={styles.contentContainer}>
-          {/* Info Card */}
-          <View style={styles.infoCard}>
-            <View style={styles.infoCardIcon}>
-              <Info size={20} color={THEME.primary} />
-            </View>
-            <View style={styles.infoCardContent}>
-              <Text style={styles.infoCardTitle}>How to use this syllabus</Text>
-              <Text style={styles.infoCardText}>
-                Tap on any term to expand and view topics. Each topic includes duration and learning objectives.
-              </Text>
-            </View>
-          </View>
-
           {/* Uploaded Documents Section */}
           {documents.length > 0 && (
             <View style={styles.documentsSection}>
@@ -1624,7 +1609,9 @@ export default function SyllabusScreen() {
           {useDatabase ? (
             // Database-backed syllabus
             <>
-              {dbSyllabus.map((year, yearIndex) => (
+              {dbSyllabus.map((year, yearIndex) => {
+                const yearTopics = getTopicsForYear(year) as SyllabusTopic[];
+                return (
                 <View key={year.id} style={styles.yearSection}>
                   <TouchableOpacity
                     onPress={() => setExpandedYear(expandedYear === year.id ? null : year.id)}
@@ -1641,7 +1628,7 @@ export default function SyllabusScreen() {
                       </LinearGradient>
                       <View style={styles.yearInfo}>
                         <Text style={styles.yearName}>{year.name}</Text>
-                        <Text style={styles.yearMeta}>{year.terms?.length || 0} terms</Text>
+                        <Text style={styles.yearMeta}>{yearTopics.length} topics</Text>
                       </View>
                       <ChevronRight
                         size={24}
@@ -1654,98 +1641,68 @@ export default function SyllabusScreen() {
                   </TouchableOpacity>
 
                   {expandedYear === year.id && (
-                    <View style={styles.termsContainer}>
-                      {(year.terms || []).map((term, termIndex) => (
-                        <View key={term.id} style={styles.dbTermCard}>
-                          <TouchableOpacity
-                            style={styles.dbTermHeader}
-                            onPress={() => toggleTerm(term.id)}
-                            activeOpacity={0.7}
-                          >
-                            <View style={[styles.termIconWrap, { backgroundColor: colors.backgroundColor }]}>
-                              <Layers size={18} color={colors.color} />
-                            </View>
-                            <View style={styles.termTitleWrap}>
-                              <Text style={styles.termName}>{term.name}</Text>
-                              {term.description && (
-                                <Text style={styles.termDescription} numberOfLines={2}>
-                                  {term.description}
-                                </Text>
+                    <View style={styles.dbTopicsContainer}>
+                      {yearTopics.map((topic, topicIndex) => (
+                        <View key={topic.id} style={styles.dbTopicItem}>
+                          <View style={styles.dbTopicRow}>
+                            <View style={[styles.topicDot, { backgroundColor: colors.color }]} />
+                            <View style={styles.dbTopicContent}>
+                              <Text style={styles.dbTopicTitle}>{topic.title}</Text>
+                              {topic.description && (
+                                <Text style={styles.dbTopicDescription}>{topic.description}</Text>
+                              )}
+                              <View style={styles.topicMeta}>
+                                <View style={[styles.durationBadge, { backgroundColor: colors.backgroundColor }]}>
+                                  <Clock size={12} color={colors.color} />
+                                  <Text style={[styles.durationText, { color: colors.color }]}>
+                                    {topic.duration || '2 weeks'}
+                                  </Text>
+                                </View>
+                                {topic.objectives && topic.objectives.length > 0 && (
+                                  <TouchableOpacity
+                                    style={styles.objectivesToggle}
+                                    onPress={() => toggleTopicObjectives(topic.id)}
+                                    activeOpacity={0.7}
+                                  >
+                                    <Text style={[styles.objectivesToggleText, { color: colors.color }]}>
+                                      {expandedTopicObjectives.has(topic.id) ? 'Hide' : 'View'} objectives
+                                    </Text>
+                                    <ChevronRight
+                                      size={14}
+                                      color={colors.color}
+                                      style={{ transform: [{ rotate: expandedTopicObjectives.has(topic.id) ? '90deg' : '0deg' }] }}
+                                    />
+                                  </TouchableOpacity>
+                                )}
+                              </View>
+                              {expandedTopicObjectives.has(topic.id) && topic.objectives && topic.objectives.length > 0 && (
+                                <View style={styles.objectivesContainer}>
+                                  <Text style={styles.objectivesTitle}>Learning Objectives</Text>
+                                  {topic.objectives.map((obj, idx) => (
+                                    <View key={idx} style={styles.objectiveItem}>
+                                      <View style={[styles.objectiveBullet, { backgroundColor: colors.color }]}>
+                                        <Target size={10} color="#FFFFFF" />
+                                      </View>
+                                      <Text style={styles.objectiveText}>{obj}</Text>
+                                    </View>
+                                  ))}
+                                </View>
                               )}
                             </View>
-                            <ChevronRight
-                              size={20}
-                              color={colors.color}
-                              style={{
-                                transform: [{ rotate: expandedTerms.has(term.id) ? '90deg' : '0deg' }]
-                              }}
-                            />
-                          </TouchableOpacity>
-                          
-                          {expandedTerms.has(term.id) && (
-                            <View style={styles.dbTopicsContainer}>
-                              {(term.topics || []).map((topic, topicIndex) => (
-                                <View key={topic.id} style={styles.dbTopicItem}>
-                                  <View style={styles.dbTopicRow}>
-                                    <View style={[styles.topicDot, { backgroundColor: colors.color }]} />
-                                    <View style={styles.dbTopicContent}>
-                                      <Text style={styles.dbTopicTitle}>{topic.title}</Text>
-                                      {topic.description && (
-                                        <Text style={styles.dbTopicDescription}>{topic.description}</Text>
-                                      )}
-                                      <View style={styles.topicMeta}>
-                                        <View style={[styles.durationBadge, { backgroundColor: colors.backgroundColor }]}>
-                                          <Clock size={12} color={colors.color} />
-                                          <Text style={[styles.durationText, { color: colors.color }]}>
-                                            {topic.duration || '2 weeks'}
-                                          </Text>
-                                        </View>
-                                        {topic.objectives && topic.objectives.length > 0 && (
-                                          <TouchableOpacity
-                                            style={styles.objectivesToggle}
-                                            onPress={() => toggleTopicObjectives(topic.id)}
-                                            activeOpacity={0.7}
-                                          >
-                                            <Text style={[styles.objectivesToggleText, { color: colors.color }]}>
-                                              {expandedTopicObjectives.has(topic.id) ? 'Hide' : 'View'} objectives
-                                            </Text>
-                                            <ChevronRight
-                                              size={14}
-                                              color={colors.color}
-                                              style={{ transform: [{ rotate: expandedTopicObjectives.has(topic.id) ? '90deg' : '0deg' }] }}
-                                            />
-                                          </TouchableOpacity>
-                                        )}
-                                      </View>
-                                      {expandedTopicObjectives.has(topic.id) && topic.objectives && topic.objectives.length > 0 && (
-                                        <View style={styles.objectivesContainer}>
-                                          <Text style={styles.objectivesTitle}>Learning Objectives</Text>
-                                          {topic.objectives.map((obj, idx) => (
-                                            <View key={idx} style={styles.objectiveItem}>
-                                              <View style={[styles.objectiveBullet, { backgroundColor: colors.color }]}>
-                                                <Target size={10} color="#FFFFFF" />
-                                              </View>
-                                              <Text style={styles.objectiveText}>{obj}</Text>
-                                            </View>
-                                          ))}
-                                        </View>
-                                      )}
-                                    </View>
-                                  </View>
-                                </View>
-                              ))}
-                            </View>
-                          )}
+                          </View>
                         </View>
                       ))}
                     </View>
                   )}
                 </View>
-              ))}
+                );
+              })}
             </>
           ) : (
             // Hardcoded fallback syllabus
-            syllabus.map((year, yearIndex) => (
+            syllabus.map((year, yearIndex) => {
+              const yearTopics = getTopicsForYear(year) as Topic[];
+              return (
               <View key={year.id} style={styles.yearSection}>
                 <TouchableOpacity
                   onPress={() => setExpandedYear(expandedYear === year.id ? null : year.id)}
@@ -1762,7 +1719,7 @@ export default function SyllabusScreen() {
                     </LinearGradient>
                     <View style={styles.yearInfo}>
                       <Text style={styles.yearName}>{year.name}</Text>
-                      <Text style={styles.yearMeta}>{year.terms.length} terms</Text>
+                      <Text style={styles.yearMeta}>{yearTopics.length} topics</Text>
                     </View>
                     <ChevronRight
                       size={24}
@@ -1775,22 +1732,62 @@ export default function SyllabusScreen() {
                 </TouchableOpacity>
 
                 {expandedYear === year.id && (
-                  <View style={styles.termsContainer}>
-                    {year.terms.map((term, termIndex) => (
-                      <TermCard
-                        key={term.id}
-                        term={term}
-                        color={colors.color}
-                        backgroundColor={colors.backgroundColor}
-                        isExpanded={expandedTerms.has(term.id)}
-                        onToggle={() => toggleTerm(term.id)}
-                        termIndex={termIndex}
-                      />
+                  <View style={styles.dbTopicsContainer}>
+                    {yearTopics.map((topic, topicIndex) => (
+                      <View key={topic.id} style={styles.dbTopicItem}>
+                        <View style={styles.dbTopicRow}>
+                          <View style={[styles.topicDot, { backgroundColor: colors.color }]} />
+                          <View style={styles.dbTopicContent}>
+                            <Text style={styles.dbTopicTitle}>{topic.title}</Text>
+                            {topic.description && (
+                              <Text style={styles.dbTopicDescription}>{topic.description}</Text>
+                            )}
+                            <View style={styles.topicMeta}>
+                              <View style={[styles.durationBadge, { backgroundColor: colors.backgroundColor }]}>
+                                <Clock size={12} color={colors.color} />
+                                <Text style={[styles.durationText, { color: colors.color }]}>
+                                  {topic.duration || '2 weeks'}
+                                </Text>
+                              </View>
+                              {topic.objectives && topic.objectives.length > 0 && (
+                                <TouchableOpacity
+                                  style={styles.objectivesToggle}
+                                  onPress={() => toggleTopicObjectives(topic.id)}
+                                  activeOpacity={0.7}
+                                >
+                                  <Text style={[styles.objectivesToggleText, { color: colors.color }]}>
+                                    {expandedTopicObjectives.has(topic.id) ? 'Hide' : 'View'} objectives
+                                  </Text>
+                                  <ChevronRight
+                                    size={14}
+                                    color={colors.color}
+                                    style={{ transform: [{ rotate: expandedTopicObjectives.has(topic.id) ? '90deg' : '0deg' }] }}
+                                  />
+                                </TouchableOpacity>
+                              )}
+                            </View>
+                            {expandedTopicObjectives.has(topic.id) && topic.objectives && topic.objectives.length > 0 && (
+                              <View style={styles.objectivesContainer}>
+                                <Text style={styles.objectivesTitle}>Learning Objectives</Text>
+                                {topic.objectives.map((obj, idx) => (
+                                  <View key={idx} style={styles.objectiveItem}>
+                                    <View style={[styles.objectiveBullet, { backgroundColor: colors.color }]}>
+                                      <Target size={10} color="#FFFFFF" />
+                                    </View>
+                                    <Text style={styles.objectiveText}>{obj}</Text>
+                                  </View>
+                                ))}
+                              </View>
+                            )}
+                          </View>
+                        </View>
+                      </View>
                     ))}
                   </View>
                 )}
               </View>
-            ))
+              );
+            })
           )}
 
           {/* Footer */}

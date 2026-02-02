@@ -16,7 +16,7 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   ArrowLeft,
-  Brain,
+  Puzzle,
   Plus,
   ChevronRight,
   ChevronDown,
@@ -28,9 +28,8 @@ import {
   FileText,
   Layers,
   BookOpen,
-  Sparkles,
-  Calendar,
   FolderOpen,
+  Calendar,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { 
@@ -411,7 +410,7 @@ export default function ConceptsAdminScreen() {
             <ArrowLeft size={24} color="#FFFFFF" />
           </TouchableOpacity>
           <View style={styles.headerTitleWrap}>
-            <Brain size={20} color="#FFFFFF" />
+            <Puzzle size={20} color="#FFFFFF" />
             <Text style={styles.headerTitle}>Manage Concepts</Text>
           </View>
           <View style={{ width: 44 }} />
@@ -471,7 +470,7 @@ export default function ConceptsAdminScreen() {
             style={[styles.viewToggleBtn, viewMode === 'general' && { backgroundColor: theme.primary }]}
             onPress={() => setViewMode('general')}
           >
-            <Sparkles size={16} color={viewMode === 'general' ? '#FFF' : '#64748B'} />
+            <FolderOpen size={16} color={viewMode === 'general' ? '#FFF' : '#64748B'} />
             <Text style={[styles.viewToggleText, viewMode === 'general' && styles.viewToggleTextActive]}>
               General ({generalConceptCount})
             </Text>
@@ -620,7 +619,7 @@ export default function ConceptsAdminScreen() {
                   >
                     <View style={styles.categoryHeaderLeft}>
                       <View style={[styles.categoryIcon, { backgroundColor: '#FEF3C7' }]}>
-                        <Sparkles size={18} color="#D97706" />
+                        <FolderOpen size={18} color="#D97706" />
                       </View>
                       <View>
                         <Text style={styles.categoryTitle}>{group.category}</Text>
@@ -648,7 +647,7 @@ export default function ConceptsAdminScreen() {
 
             {generalGroups.length === 0 && (
               <View style={styles.emptyState}>
-                <Sparkles size={48} color="#94A3B8" />
+                <FolderOpen size={48} color="#94A3B8" />
                 <Text style={styles.emptyTitle}>No General Concepts</Text>
                 <Text style={styles.emptyText}>
                   Add concepts that apply across all topics
